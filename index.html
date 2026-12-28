@@ -1,6 +1,7 @@
 <!DOCTYPE html>
 <!-- ══════════════════════════════════════════════════════════════
      OXYGEN — GitHub Pages wrapper
+
      This page does ONE thing: show the OXYGEN Apps Script web app
      full-screen. The iframe is what hides Google's Apps Script
      banner and keeps this site's own URL in the address bar.
@@ -18,8 +19,34 @@
      they sign in with their PIN, and ApiRouter enforces roles
      server-side.
 
+     ►► WHY THE "OPEN DIRECTLY" LINK EXISTS — DO NOT REMOVE IT ◄◄
+     Apps Script does not serve your HTML in this iframe. It serves a
+     page that nests a SECOND iframe from a random
+     *.googleusercontent.com subdomain, and that inner frame is where
+     the app actually runs:
+
+         cdoa.github.io  (this page)
+         └── iframe → script.google.com/.../exec
+             └── iframe → xxxx.googleusercontent.com  (the app)
+
+     That inner frame is a third-party frame inside a third-party
+     frame, and it needs storage access to work. Where a browser
+     refuses it — Chrome's third-party cookie restrictions are the
+     usual cause — the OUTER frame still loads fine, so onload fires,
+     the spinner is dismissed, and the member is left staring at a
+     blank dark page with no way forward. Browsers differ here and
+     change their defaults over time, so this cannot be solved once
+     and forgotten.
+
+     Nothing in this page can detect that: the frames are
+     cross-origin, so their content is unreadable from here. Hence a
+     permanent, visible escape hatch rather than any attempt at
+     detection. The link opens the same app in a normal tab, where
+     there is no third-party context and it always works — at the
+     cost of showing Google's banner.
+
      ►► IF YOU EVER CREATE A NEW APPS SCRIPT DEPLOYMENT (new /exec
-        URL), update the ONE line marked "APP URL" below. ◄◄
+        URL), update BOTH lines marked "APP URL" below. ◄◄
      ══════════════════════════════════════════════════════════════ -->
 <html lang="en">
 <head>
@@ -36,12 +63,13 @@
     }
     /* Loading screen — visible until the app arrives */
     #loader {
-      position: fixed; inset: 0;
+      position: fixed; inset: 0; z-index: 2;
       display: flex; flex-direction: column;
       align-items: center; justify-content: center; gap: 18px;
       background: #04101c; color: #9FB8CC;
       font-family: Arial, Helvetica, sans-serif; font-size: 14px;
       transition: opacity .4s ease;
+      text-align: center; padding: 20px; box-sizing: border-box;
     }
     #loader.done { opacity: 0; pointer-events: none; }
     .ring {
@@ -52,6 +80,20 @@
       animation: spin 0.9s linear infinite;
     }
     @keyframes spin { to { transform: rotate(360deg); } }
+    /* Shown only if the app has not loaded after a long wait */
+    #slow { display: none; max-width: 330px; line-height: 1.6; }
+    #slow a { color: #22D3EE; }
+    /* Permanent escape hatch: sits above the app, out of the way.
+       Deliberately always visible — see the note at the top. */
+    #direct {
+      position: fixed; z-index: 3;
+      right: 10px; bottom: 8px;
+      font-family: Arial, Helvetica, sans-serif; font-size: 10.5px;
+      color: rgba(159,184,204,.5); text-decoration: none;
+      background: rgba(4,16,28,.55); border-radius: 5px;
+      padding: 3px 8px; transition: color .2s ease, background .2s ease;
+    }
+    #direct:hover { color: #22D3EE; background: rgba(4,16,28,.95); }
   </style>
 </head>
 <body>
@@ -59,13 +101,36 @@
   <div id="loader">
     <div class="ring"></div>
     <div>Loading OXYGEN…</div>
+    <div id="slow">
+      Still loading. If nothing appears, your browser may be blocking
+      the embedded view.<br>
+      <!-- ▼▼▼ APP URL (1 of 2) ▼▼▼ -->
+      <a href="https://script.google.com/macros/s/AKfycbzrnL4jWaOYxUiyrco-lJTeb3Txvi471xl6SBI7p_tQW-NGighahdVNywhEGpGh4Ndr/exec">Open OXYGEN directly →</a>
+      <!-- ▲▲▲ APP URL (1 of 2) ▲▲▲ -->
+    </div>
   </div>
 
-  <!-- ▼▼▼ APP URL — the only line to change after a new deployment ▼▼▼ -->
+  <!-- ▼▼▼ APP URL (2 of 2) ▼▼▼ -->
   <iframe id="app" allow="clipboard-write"
     src="https://script.google.com/macros/s/AKfycbzrnL4jWaOYxUiyrco-lJTeb3Txvi471xl6SBI7p_tQW-NGighahdVNywhEGpGh4Ndr/exec"
     onload="document.getElementById('loader').classList.add('done')"></iframe>
-  <!-- ▲▲▲ APP URL ▲▲▲ -->
+  <!-- ▲▲▲ APP URL (2 of 2) ▲▲▲ -->
+
+  <a id="direct"
+     href="https://script.google.com/macros/s/AKfycbzrnL4jWaOYxUiyrco-lJTeb3Txvi471xl6SBI7p_tQW-NGighahdVNywhEGpGh4Ndr/exec"
+     title="Open OXYGEN in its own tab — use this if the page stays blank">Open directly ↗</a>
+
+  <script>
+    // Only covers the case where the OUTER frame never loads at all.
+    // A blank app inside a frame that DID load cannot be detected
+    // from here, which is why #direct above is permanent.
+    setTimeout(function () {
+      var loader = document.getElementById('loader');
+      if (loader && !loader.classList.contains('done')) {
+        document.getElementById('slow').style.display = 'block';
+      }
+    }, 9000);
+  </script>
 
 </body>
 </html>
