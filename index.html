@@ -95,13 +95,6 @@
       transition: color .2s ease, background .2s ease, border-color .2s ease;
     }
     #direct:hover { color: #22D3EE; border-color: #22D3EE; background: rgba(4,16,28,.98); }
-    /* After a wait with no app visible, the link stops being a footnote.
-       In Chrome this is the only thing on an otherwise blank page. */
-    #direct.urgent {
-      color: #04101c; background: #22D3EE; border-color: #22D3EE;
-      font-size: 13px; font-weight: 700; padding: 9px 14px;
-      box-shadow: 0 6px 22px rgba(34,211,238,.35);
-    }
   </style>
 </head>
 <body>
@@ -129,28 +122,21 @@
      title="Open OXYGEN in its own tab — use this if the page stays blank">Open directly ↗</a>
 
   <script>
-    // Two different failures, nine seconds in. Either the outer frame
-    // never loaded, or it loaded and the app inside it did not. The
-    // second cannot be detected from here — the frames are
-    // cross-origin — so #direct stays permanent and is promoted
-    // instead of being shown conditionally.
+    // Only covers the case where the OUTER frame never loads at all.
+    //
+    // An earlier version also promoted the direct-open link into a big
+    // "Page blank?" button whenever the outer frame HAD loaded. That
+    // fires always — including when the app is working perfectly — so
+    // every member was told their working page might be blank. A
+    // warning that cannot tell the difference is worse than none.
+    //
+    // Whether the app rendered inside a cross-origin frame genuinely
+    // cannot be detected from here, so the link stays a quiet, legible
+    // link: findable by someone stuck, ignorable by everyone else.
     setTimeout(function () {
       var loader = document.getElementById('loader');
       if (loader && !loader.classList.contains('done')) {
-        // The outer frame never loaded at all.
         document.getElementById('slow').style.display = 'block';
-        return;
-      }
-      // The outer frame DID load, so the spinner is gone — but that
-      // says nothing about whether the app itself rendered inside it.
-      // Where a browser denies the inner frame storage access, as
-      // Chrome does here, the member is looking at a blank page. The
-      // frames are cross-origin so this is undetectable from here;
-      // promoting the link is the most honest thing available.
-      var d = document.getElementById('direct');
-      if (d) {
-        d.className = 'urgent';
-        d.textContent = 'Page blank? Open OXYGEN \u2197';
       }
     }, 9000);
   </script>
