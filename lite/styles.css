@@ -1,0 +1,124 @@
+/* OXYGEN Lite — the palette is OXYGEN's own, from the wrapper page. */
+:root {
+  --bg:      #04101c;
+  --surface: #0B1E31;
+  --raised:  #0F2638;
+  --line:    rgba(147,174,196,.16);
+  --line-soft: rgba(147,174,196,.09);
+  --text:    #E9F2F9;
+  --muted:   #93AEC4;
+  --faint:   #7C95AA;
+  --accent:  #22D3EE;
+  --accent-soft: rgba(34,211,238,.12);
+  --warn:    #FBBF24;
+  --brand:   #009184;
+  --safe-b:  env(safe-area-inset-bottom, 0px);
+  --safe-t:  env(safe-area-inset-top, 0px);
+}
+
+* { box-sizing: border-box; }
+html, body { height: 100%; }
+body {
+  margin: 0; background: var(--bg); color: var(--text);
+  font: 400 15px/1.5 Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, system-ui, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  overscroll-behavior-y: none;
+}
+.screen { min-height: 100%; display: flex; flex-direction: column; }
+[hidden] { display: none !important; }
+button { font: inherit; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+/* ── Sign in ─────────────────────────────────────────────── */
+#signin { align-items: center; justify-content: center; padding: calc(40px + var(--safe-t)) 28px calc(24px + var(--safe-b)); }
+.signin-inner { width: 100%; max-width: 360px; display: flex; flex-direction: column; align-items: center; }
+.brand { width: 128px; height: 128px; border-radius: 26px; background: var(--brand); display: block; }
+#signin h1 { font-size: 26px; font-weight: 700; letter-spacing: -.3px; margin: 20px 0 0; }
+.sub { font-size: 12.5px; color: var(--muted); margin: 6px 0 0; text-align: center; }
+#pin-form { width: 100%; display: flex; flex-direction: column; align-items: center; margin-top: 32px; }
+#pin-label { font-size: 12.5px; color: var(--muted); }
+/* One field, styled large. An earlier build drew a decorative row of dots
+   above it, which simply duplicated the password field's own dots and read
+   as a bug. The native field keeps autofill, keyboards and screen readers. */
+#pin {
+  width: 100%; margin-top: 14px; min-height: 54px; padding: 0 16px;
+  background: var(--surface); border: 1px solid var(--line); border-radius: 12px;
+  color: var(--text); font-size: 20px; letter-spacing: 8px; text-align: center;
+}
+#pin::placeholder { letter-spacing: normal; }
+.msg { font-size: 12.5px; margin: 12px 0 0; min-height: 18px; text-align: center; color: var(--muted); }
+.msg.err { color: var(--warn); }
+.primary {
+  width: 100%; margin-top: 16px; min-height: 50px; border: 0; border-radius: 12px;
+  background: var(--accent); color: #04101c; font-size: 15px; font-weight: 700; cursor: pointer;
+}
+.primary[disabled] { opacity: .55; cursor: default; }
+.signin-foot { margin-top: 36px; text-align: center; }
+.lock { font-size: 11px; color: var(--faint); margin: 0; }
+.hint { font-size: 10.5px; color: #5E7B92; margin: 7px 0 0; }
+
+/* ── App shell ───────────────────────────────────────────── */
+.appbar {
+  position: sticky; top: 0; z-index: 2;
+  display: flex; align-items: center; gap: 12px;
+  padding: calc(14px + var(--safe-t)) 18px 12px;
+  background: var(--bg); border-bottom: 1px solid rgba(147,174,196,.14);
+}
+.appbar-logo { border-radius: 9px; background: var(--brand); flex: none; }
+.appbar-text { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.appbar-text strong { font-size: 18px; font-weight: 700; letter-spacing: -.2px; }
+.appbar-text span { font-size: 11px; color: var(--muted); margin-top: 1px; }
+.badge {
+  flex: none; font-size: 10px; font-weight: 600; color: var(--accent);
+  border: 1px solid rgba(34,211,238,.35); border-radius: 999px; padding: 4px 9px;
+}
+#view { flex: 1; padding: 16px 18px calc(18px + var(--safe-b)); }
+
+.card { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 16px; }
+.card + .card { margin-top: 12px; }
+.klabel { font-size: 10px; font-weight: 600; letter-spacing: 1.1px; color: var(--muted); }
+.big { font-size: 32px; font-weight: 700; color: var(--accent); line-height: 1; margin-top: 12px; }
+.row { display: flex; justify-content: space-between; gap: 10px; margin-top: 8px; font-size: 12.5px; }
+.row span:first-child { color: var(--muted); }
+.grid2 { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 13px; margin-top: 13px; }
+.stat b { display: block; font-size: 23px; font-weight: 700; line-height: 1; }
+.stat span { display: block; font-size: 11px; color: var(--muted); margin-top: 4px; }
+
+.state { text-align: center; padding: 34px 12px; }
+.state h2 { font-size: 15px; font-weight: 600; margin: 0 0 8px; }
+.state p { font-size: 12.5px; color: var(--muted); margin: 0; line-height: 1.6; }
+.state code { font-size: 11.5px; color: var(--accent); background: var(--accent-soft); padding: 2px 6px; border-radius: 5px; }
+.state.err h2 { color: var(--warn); }
+.spinner {
+  width: 26px; height: 26px; margin: 0 auto 14px; border-radius: 50%;
+  border: 3px solid rgba(34,211,238,.22); border-top-color: var(--accent);
+  animation: spin .9s linear infinite;
+}
+@keyframes spin { to { transform: rotate(360deg); } }
+
+.ghost {
+  display: block; width: 100%; margin-top: 14px; min-height: 46px; padding: 0 14px;
+  background: var(--raised); border: 1px solid rgba(147,174,196,.22); border-radius: 11px;
+  color: #C5D8E6; font-size: 13px; font-weight: 600; cursor: pointer;
+}
+
+/* ── Tab bar ─────────────────────────────────────────────── */
+.tabbar {
+  position: sticky; bottom: 0; z-index: 2;
+  display: grid; grid-template-columns: repeat(5, minmax(0,1fr));
+  background: #061624; border-top: 1px solid rgba(147,174,196,.14);
+  padding-bottom: var(--safe-b);
+}
+.tab {
+  min-height: 56px; padding: 9px 0 10px; background: none; border: 0; cursor: pointer;
+  display: flex; flex-direction: column; align-items: center; gap: 4px; color: var(--faint);
+}
+.tab svg { width: 21px; height: 21px; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
+.tab[data-tab="more"] svg circle { fill: currentColor; stroke: none; }
+.tab span { font-size: 9.5px; font-weight: 500; }
+.tab.is-active { color: var(--accent); }
+.tab.is-active span { font-weight: 600; }
+
+@media (prefers-reduced-motion: reduce) {
+  .spinner { animation: none; }
+}
