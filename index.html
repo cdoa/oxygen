@@ -85,16 +85,6 @@
     #slow a { color: #22D3EE; }
     /* Permanent escape hatch: sits above the app, out of the way.
        Deliberately always visible — see the note at the top. */
-    #direct {
-      position: fixed; z-index: 3;
-      right: 12px; bottom: 10px;
-      font-family: Arial, Helvetica, sans-serif; font-size: 12px;
-      color: #9FB8CC; text-decoration: none;
-      background: rgba(4,16,28,.82); border: 1px solid rgba(159,184,204,.22);
-      border-radius: 6px; padding: 6px 11px;
-      transition: color .2s ease, background .2s ease, border-color .2s ease;
-    }
-    #direct:hover { color: #22D3EE; border-color: #22D3EE; background: rgba(4,16,28,.98); }
   </style>
 </head>
 <body>
@@ -117,22 +107,19 @@
     onload="document.getElementById('loader').classList.add('done')"></iframe>
   <!-- ▲▲▲ APP URL (2 of 2) ▲▲▲ -->
 
-  <a id="direct"
-     href="https://script.google.com/macros/s/AKfycbzrnL4jWaOYxUiyrco-lJTeb3Txvi471xl6SBI7p_tQW-NGighahdVNywhEGpGh4Ndr/exec"
-     title="Open OXYGEN in its own tab — use this if the page stays blank">Open directly ↗</a>
 
   <script>
-    // Only covers the case where the OUTER frame never loads at all.
+    // The only escape hatch left, and it appears ONLY when the outer
+    // frame has not loaded after nine seconds.
     //
-    // An earlier version also promoted the direct-open link into a big
-    // "Page blank?" button whenever the outer frame HAD loaded. That
-    // fires always — including when the app is working perfectly — so
-    // every member was told their working page might be blank. A
-    // warning that cannot tell the difference is worse than none.
-    //
-    // Whether the app rendered inside a cross-origin frame genuinely
-    // cannot be detected from here, so the link stays a quiet, legible
-    // link: findable by someone stuck, ignorable by everyone else.
+    // The permanent corner link was removed at the owner's request: it
+    // was visible to everyone on every visit to cover a case most
+    // members never hit. The trade-off is deliberate and worth stating:
+    // where a browser loads the outer frame but denies the inner one
+    // storage access, the app does not render and this message does not
+    // fire, because the spinner was already dismissed. Such a visitor
+    // now sees a blank page with no way forward, and must be given the
+    // /exec address directly.
     setTimeout(function () {
       var loader = document.getElementById('loader');
       if (loader && !loader.classList.contains('done')) {
