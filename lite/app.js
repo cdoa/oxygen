@@ -28,7 +28,7 @@
   // This client's build. version.json on the server carries the same
   // string; when they differ, this phone is running a cached copy and
   // the More tab says so. Raise BOTH together on every change to lite/.
-  var LITE_BUILD = '2027-01-02.1';
+  var LITE_BUILD = '2027-01-02.2';
 
   // NOTE ON BANK DETAILS
   // They are deliberately NOT in this file. cdoa/oxygen is a PUBLIC
@@ -222,7 +222,7 @@
   }
 
   function paintHome(node, BANK) {
-    cached('dir', 'dashboard.data', {}, function (d, isStale, at) {
+    cached('dir', fetchDirectory, null, function (d, isStale, at) {
       node.innerHTML = '';
       var bal = (d && d.balance) || {};
       var amount = rupees(bal.amount);
@@ -261,12 +261,20 @@
       }
       node.appendChild(card);
 
+      // Occupancy replaces a payments count that cost an entire sheet
+      // read and thousands of rows on the wire to produce one number.
+      // This one is already in the units we have.
+      var allUnits = (d && d.units) || [];
+      var occupied = allUnits.filter(function (u) {
+        return String(u.occ || '').toLowerCase().indexOf('occupied') > -1;
+      }).length;
+      var pct = allUnits.length ? Math.round((occupied / allUnits.length) * 100) : 0;
       node.appendChild(el(
         '<div class="card"><div class="klabel">REGISTER</div><div class="grid2">' +
-        '<div class="stat"><b>' + ((d && d.units && d.units.length) || 0) + '</b><span>Units</span></div>' +
+        '<div class="stat"><b>' + allUnits.length + '</b><span>Units</span></div>' +
         '<div class="stat"><b>' + ((d && d.owners && d.owners.length) || 0) + '</b><span>Owners</span></div>' +
         '<div class="stat"><b>' + ((d && d.tenants && d.tenants.length) || 0) + '</b><span>Tenants</span></div>' +
-        '<div class="stat"><b>' + ((d && d.payments && d.payments.length) || 0) + '</b><span>Payments</span></div>' +
+        '<div class="stat"><b>' + pct + '%</b><span>Occupied</span></div>' +
         '</div></div>'
       ));
 
@@ -357,9 +365,29 @@
 
   function once(key, action, data) {
     if (!memo[key]) {
-      memo[key] = api(action, data).catch(function (e) { delete memo[key]; throw e; });
+      var run = (typeof action === 'function') ? action() : api(action, data);
+      memo[key] = run.catch(function (e) { delete memo[key]; throw e; });
     }
     return memo[key];
+  }
+
+  // The directory every screen shares.
+  //
+  // lite.getDirectory is purpose-built for Lite: balance, units,
+  // owners, tenants and nothing else. dashboard.data is the
+  // Dashboard's payload — it reconciles the whole bank history, reads
+  // every payment row and returns thousands of them, of which Lite
+  // used only the count.
+  //
+  // The fallback is deliberate, not defensive clutter: GitHub Pages
+  // publishes this file the moment it is pushed, while the Apps
+  // Script deployment is a separate manual step. Between the two,
+  // a phone would ask for a route the server does not have yet. Both
+  // return the same field names for everything Lite reads.
+  function fetchDirectory() {
+    return api('lite.getDirectory', {}).catch(function () {
+      return api('dashboard.data', {});
+    });
   }
 
   function diskRead(key) {
@@ -458,7 +486,7 @@
   // data the app had already downloaded.
   function renderFlats(node) {
     loading(node, 'Loading the register\u2026');
-    cached('dir', 'dashboard.data', {}, function (d, isStale, at) {
+    cached('dir', fetchDirectory, null, function (d, isStale, at) {
       var units = (d && d.units) || [];
       var owners = byUnit(d && d.owners), tenants = byUnit(d && d.tenants);
       node.innerHTML = '';
@@ -520,7 +548,7 @@
     Promise.all([
       api('units.profile', { unit_id: unitId }),
       api('payments.getMonthlyHistory', { unit_id: unitId }).catch(function () { return []; }),
-      once('dir', 'dashboard.data', {}).catch(function () { return null; })
+      once('dir', fetchDirectory).catch(function () { return null; })
     ]).then(function (r) {
       var p = r[0] || {}, history = r[1] || [];
       var activeYear = Number((r[2] && (r[2].viewYear || r[2].activeYear))) || 0;
@@ -625,7 +653,7 @@
     var people = {};
     // The directory is usually already cached from Home; if not, a
     // missing phone only costs the Call button, so it never blocks.
-    once('dir', 'dashboard.data', {}).then(function (d) {
+    once('dir', fetchDirectory).then(function (d) {
       people = byUnit((d && d.owners || []).concat(d && d.tenants || []));
     }).catch(function () {});
 
@@ -697,7 +725,7 @@
 
   function renderLpg(node) {
     loading(node, 'Loading readings\u2026');
-    once('dir', 'dashboard.data', {}).catch(function () { return null; }).then(function (d) {
+    once('dir', fetchDirectory).catch(function () { return null; }).then(function (d) {
       var year = Number((d && (d.viewYear || d.activeYear))) || new Date().getFullYear();
       var people = byUnit((d && d.owners || []).concat(d && d.tenants || []));
       if (!lpgMonth) {
