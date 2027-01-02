@@ -25,6 +25,17 @@
 
   var STORE = 'oxygen_lite_session';
 
+  // NOTE ON BANK DETAILS
+  // They are deliberately NOT in this file. cdoa/oxygen is a PUBLIC
+  // repository and everything here is served to anyone who asks, so a
+  // constant holding the association's account number and IFSC would
+  // publish them to the world.
+  // They live in CONFIG.BANK on the server and arrive through
+  // bank.getDetails, which requires a valid member session. The
+  // desktop Dashboard reads the same route, so there is one source.
+  // If that route cannot be reached, the card shows the balance alone
+  // rather than falling back to a copy baked in here.
+
   // ── Session ────────────────────────────────────────────────
   // localStorage, not sessionStorage: the whole point of Lite is that
   // you open it twice a week and it still knows you. The server keeps
@@ -45,6 +56,8 @@
   }
   function clearSession() {
     try { localStorage.removeItem(STORE); } catch (e) {}
+    // Signing out must not leave another member's register in memory.
+    try { dropMemo(); } catch (e) {}
   }
 
   // ── API ────────────────────────────────────────────────────
@@ -120,15 +133,33 @@
   }
 
   var TABS = {
-    home:     { title: 'Home',     sub: 'Confident Daffodils', render: renderHome },
-    flats:    { title: 'Flats',    sub: 'Owners and residents', render: stub('units.getAll', 'Search 136 flats by number or owner, and open one for dues, contact and vehicles.') },
+    home:     { title: 'Home',     sub: 'Confident Daffodils',  render: renderHome },
+    flats:    { title: 'Flats',    sub: 'Owners and residents', render: renderFlats },
     lpg:      { title: 'LPG',      sub: 'Monthly readings',     render: stub('lpg.getMonth', 'Readings by month with consumption and amount, searchable by flat.') },
-    vehicles: { title: 'Vehicles', sub: 'Number plate lookup',  render: stub('forms.getVehicleRegistry', 'Type any part of a plate and get the flat, the owner and a call button.') },
+    vehicles: { title: 'Vehicles', sub: 'Number plate lookup',  render: renderVehicles },
     more:     { title: 'More',     sub: 'Forms and account',    render: renderMore }
   };
 
+  // Detail views live inside a tab rather than as tabs of their own, so
+  // the bar keeps showing where you are and Back means "up", not "last".
+  var back = null;
+  function setBack(fn, label) {
+    back = fn;
+    var b = document.getElementById('backbtn');
+    if (!fn) { if (b) b.remove(); return; }
+    if (!b) {
+      b = el('<button type="button" id="backbtn" class="backbtn" aria-label="Back"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button>');
+      b.addEventListener('click', function () { if (back) back(); });
+      document.querySelector('.appbar').insertBefore(b, document.querySelector('.appbar-logo'));
+    }
+    var logo = document.querySelector('.appbar-logo');
+    if (logo) logo.hidden = !!fn;
+    if (label) b.setAttribute('aria-label', label);
+  }
+
   function show(name) {
     var t = TABS[name]; if (!t) return;
+    setBack(null);
     title.textContent = t.title;
     sub.textContent = t.sub;
     Array.prototype.forEach.call(document.querySelectorAll('.tab'), function (b) {
@@ -177,33 +208,112 @@
   }
 
   function renderHome(node) {
-    loading(node, 'Loading the dashboard\u2026');
-    api('dashboard.data', {}).then(function (d) {
+    loading(node, 'Loading\u2026');
+    // Both go out together, so the extra route costs no extra wait.
+    // If bank.getDetails is not deployed yet, fall back rather than
+    // failing the whole screen.
+    once('bank', 'bank.getDetails', {}).catch(function () { return null; })
+      .then(function (bankInfo) { paintHome(node, bankInfo); });
+  }
+
+  function paintHome(node, BANK) {
+    cached('dir', 'dashboard.data', {}, function (d, isStale, at) {
       node.innerHTML = '';
-      var bal = rupees(d && d.balance);
-      if (bal) {
-        node.appendChild(el(
-          '<div class="card"><div class="klabel">BANK BALANCE</div>' +
-          '<div class="big">' + esc(bal) + '</div>' +
-          '<div class="row"><span>Working year</span><span>' + esc(d.viewYear || d.activeYear || '') + '</span></div></div>'
-        ));
+      var bal = (d && d.balance) || {};
+      var amount = rupees(bal.amount);
+      var asOn = bal.date ? String(bal.date) : '';
+
+      var lines = BANK ? [
+        ['Bank',           BANK.bank],
+        ['Branch',         BANK.branch],
+        ['Account Name',   BANK.name],
+        ['Account Number', BANK.account],
+        ['IFSC Code',      BANK.ifsc],
+        ['Date',           asOn || '\u2014'],
+        ['Bank Balance',   amount || '\u2014']
+      ] : [
+        ['Date',         asOn || '\u2014'],
+        ['Bank Balance', amount || '\u2014']
+      ];
+
+      var card = el('<div class="card"><div class="klabel">BANK ' + (BANK ? 'DETAILS' : 'BALANCE') + '</div></div>');
+      if (amount) card.appendChild(el('<div class="big">' + esc(amount) + '</div>'));
+      var dl = el('<div class="bank"></div>');
+      lines.forEach(function (l) {
+        dl.appendChild(el('<div class="brow"><span>' + esc(l[0]) + '</span><b>' + esc(l[1]) + '</b></div>'));
+      });
+      card.appendChild(dl);
+      if (BANK) {
+        var btn = el('<button type="button" class="copybtn">Copy for WhatsApp</button>');
+        btn.addEventListener('click', function () { copyBank(lines, btn, BANK.name); });
+        card.appendChild(btn);
+      } else {
+        card.appendChild(el('<p class="dim">Account details could not be loaded. ' +
+          'They come from the server, so they are never stored in this app.</p>'));
       }
-      var units = (d && d.units && d.units.length) || 0;
-      var owners = (d && d.owners && d.owners.length) || 0;
-      var tenants = (d && d.tenants && d.tenants.length) || 0;
+      node.appendChild(card);
+
       node.appendChild(el(
         '<div class="card"><div class="klabel">REGISTER</div><div class="grid2">' +
-        '<div class="stat"><b>' + units + '</b><span>Units</span></div>' +
-        '<div class="stat"><b>' + owners + '</b><span>Owners</span></div>' +
-        '<div class="stat"><b>' + tenants + '</b><span>Tenants</span></div>' +
+        '<div class="stat"><b>' + ((d && d.units && d.units.length) || 0) + '</b><span>Units</span></div>' +
+        '<div class="stat"><b>' + ((d && d.owners && d.owners.length) || 0) + '</b><span>Owners</span></div>' +
+        '<div class="stat"><b>' + ((d && d.tenants && d.tenants.length) || 0) + '</b><span>Tenants</span></div>' +
         '<div class="stat"><b>' + ((d && d.payments && d.payments.length) || 0) + '</b><span>Payments</span></div>' +
         '</div></div>'
       ));
-      node.appendChild(el(
-        '<div class="state"><p>Live data, read straight from OXYGEN.<br>' +
-        'Defaulters, flats, vehicles and LPG come next.</p></div>'
-      ));
-    }).catch(function (err) { failed(node, err); });
+
+      node.appendChild(el('<p class="count" style="text-align:center">' +
+        (isStale ? 'Showing saved copy from ' + esc(agoText(at)) + ' \u00b7 refreshing\u2026'
+                 : 'Updated ' + esc(agoText(at))) + '</p>'));
+    }, function (err) { failed(node, err); });
+  }
+
+  // Plain text, because WhatsApp mangles anything else: no markdown,
+  // no tabs, no non-breaking spaces. Label: value, one per line.
+  function bankText(lines, accountName) {
+    var out = [accountName || 'Bank details', 'Bank details for payments', ''];
+    lines.forEach(function (l) { out.push(l[0] + ': ' + l[1]); });
+    return out.join('\n');
+  }
+
+  function copyBank(lines, btn, accountName) {
+    var text = bankText(lines, accountName);
+    var done = function (ok) {
+      btn.textContent = ok ? 'Copied \u2014 paste into WhatsApp' : 'Press and hold to copy';
+      btn.classList.toggle('ok', !!ok);
+      if (!ok) showFallback(text);
+      setTimeout(function () {
+        btn.textContent = 'Copy for WhatsApp';
+        btn.classList.remove('ok');
+      }, 3200);
+    };
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(function () { done(true); }, function () { done(false); });
+      return;
+    }
+    // Older iOS Safari has no async clipboard in some contexts.
+    try {
+      var ta = document.createElement('textarea');
+      ta.value = text;
+      ta.setAttribute('readonly', '');
+      ta.style.cssText = 'position:fixed;top:0;left:0;opacity:0';
+      document.body.appendChild(ta);
+      ta.select();
+      ta.setSelectionRange(0, text.length);
+      var ok = document.execCommand('copy');
+      document.body.removeChild(ta);
+      done(ok);
+    } catch (e) { done(false); }
+  }
+
+  // If the browser refuses to copy, show the text so it can be
+  // selected by hand rather than leaving a dead button.
+  function showFallback(text) {
+    var box = document.getElementById('copy-fallback');
+    if (box) box.remove();
+    box = el('<div class="card" id="copy-fallback"><div class="klabel">SELECT AND COPY</div>' +
+             '<pre class="plain">' + esc(text) + '</pre></div>');
+    view.appendChild(box);
   }
 
   function stub(action, what) {
@@ -220,6 +330,318 @@
         ));
       }).catch(function (err) { failed(node, err); });
     };
+  }
+
+  // ── Shared data ────────────────────────────────────────────
+  // Every call is two round trips (the 302 to googleusercontent), so
+  // each dataset is fetched once per session and filtered in memory.
+  // 136 units is nothing to search client-side and everything to
+  // re-request on each keystroke.
+  var memo = {};
+  var DISK = 'oxygen_lite_cache_v1';
+
+  function once(key, action, data) {
+    if (!memo[key]) {
+      memo[key] = api(action, data).catch(function (e) { delete memo[key]; throw e; });
+    }
+    return memo[key];
+  }
+
+  function diskRead(key) {
+    try {
+      var all = JSON.parse(localStorage.getItem(DISK) || '{}');
+      return all[key] || null;
+    } catch (e) { return null; }
+  }
+  function diskWrite(key, data) {
+    try {
+      var all = JSON.parse(localStorage.getItem(DISK) || '{}');
+      all[key] = { at: Date.now(), data: data };
+      localStorage.setItem(DISK, JSON.stringify(all));
+    } catch (e) { /* quota or private mode — caching is optional */ }
+  }
+  function dropMemo() {
+    memo = {};
+    // The directory holds members' names and phone numbers. Signing
+    // out must not leave it on the device for the next person.
+    try { localStorage.removeItem(DISK); } catch (e) {}
+  }
+
+  // Render what we had immediately, then replace it when the network
+  // answers. dashboard.data walks the whole bank history, so a cold
+  // call genuinely takes seconds; showing the last known answer first
+  // is the difference between "instant" and "spinning".
+  function cached(key, action, data, onData, onFail) {
+    var hit = diskRead(key);
+    var painted = false;
+    if (hit && hit.data) { painted = true; onData(hit.data, true, hit.at); }
+    once(key, action, data).then(function (fresh) {
+      diskWrite(key, fresh);
+      onData(fresh, false, Date.now());
+    }).catch(function (err) {
+      if (!painted) { onFail(err); }
+    });
+  }
+
+  function agoText(at) {
+    if (!at) return '';
+    var s2 = Math.max(0, Math.round((Date.now() - at) / 1000));
+    if (s2 < 60) return 'just now';
+    if (s2 < 3600) return Math.round(s2 / 60) + ' min ago';
+    if (s2 < 86400) return Math.round(s2 / 3600) + ' h ago';
+    return Math.round(s2 / 86400) + ' d ago';
+  }
+
+  // The directory from dashboard.data keys its unit on `u`, full
+  // records from units.profile on `unit_id`. One grouper, either key.
+  function byUnit(list, key) {
+    var m = {};
+    (list || []).forEach(function (r) {
+      var u = String(r[key || 'u'] || '').toUpperCase();
+      if (!u) return;
+      (m[u] = m[u] || []).push(r);
+    });
+    return m;
+  }
+  function firstPhone(p) { return String(p || '').trim().split(/\s+/)[0] || ''; }
+
+  // Phones are stored as 10 digits, or 12 with the country code.
+  function telHref(raw) {
+    var d = String(raw || '').replace(/\D/g, '');
+    if (d.length === 10) return '+91' + d;
+    if (d.length === 12 && d.indexOf('91') === 0) return '+' + d;
+    if (d.length === 11 && d.indexOf('0') === 0) return '+91' + d.slice(1);
+    return d ? '+' + d : '';
+  }
+  function telText(raw) {
+    var h = telHref(raw);
+    if (!h) return '';
+    var d = h.replace(/\D/g, '');
+    return d.length === 12 ? '+' + d.slice(0, 2) + ' ' + d.slice(2, 7) + ' ' + d.slice(7) : h;
+  }
+
+  function searchBox(placeholder, id, onInput) {
+    var wrap = el(
+      '<div class="search"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M16.5 16.5 21 21"/></svg>' +
+      '<label class="sr" for="' + id + '">' + esc(placeholder) + '</label>' +
+      '<input id="' + id + '" type="search" autocomplete="off" autocapitalize="characters" placeholder="' + esc(placeholder) + '"></div>'
+    );
+    var input = wrap.querySelector('input');
+    var t = null;
+    input.addEventListener('input', function () {
+      clearTimeout(t);
+      t = setTimeout(function () { onInput(input.value); }, 90);
+    });
+    return { node: wrap, input: input };
+  }
+
+  // ── Flats ──────────────────────────────────────────────────
+  // Built entirely from the dashboard payload, which already carries
+  // a trimmed directory (unit, names, phones) for its own search box.
+  // An earlier version called units.getAll, owners.getAll and
+  // tenants.getAll on top of it: three more heavy round trips for
+  // data the app had already downloaded.
+  function renderFlats(node) {
+    loading(node, 'Loading the register\u2026');
+    cached('dir', 'dashboard.data', {}, function (d, isStale, at) {
+      var units = (d && d.units) || [];
+      var owners = byUnit(d && d.owners), tenants = byUnit(d && d.tenants);
+      node.innerHTML = '';
+
+      var list = el('<div class="list"></div>');
+      var count = el('<p class="count"></p>');
+      var box = searchBox('Flat number or name', 'flat-q', paint);
+      node.appendChild(box.node);
+      node.appendChild(count);
+      node.appendChild(list);
+
+      function paint(q) {
+        q = String(q || '').trim().toLowerCase();
+        var rows = units.filter(function (u) {
+          if (!q) return true;
+          var id = String(u.id || '').toLowerCase();
+          if (id.indexOf(q) > -1) return true;
+          var key = String(u.id || '').toUpperCase();
+          var names = (owners[key] || []).concat(tenants[key] || [])
+            .map(function (x) { return String(x.n || '') + ' ' + String(x.p || ''); })
+            .join(' ').toLowerCase();
+          return names.indexOf(q) > -1;
+        });
+        count.textContent = rows.length + (rows.length === 1 ? ' flat' : ' flats') +
+          (isStale ? ' \u00b7 saved copy, refreshing\u2026' : '');
+        list.innerHTML = '';
+        if (!rows.length) {
+          list.appendChild(el('<div class="state"><p>No flat matches that.</p></div>'));
+          return;
+        }
+        rows.forEach(function (u) {
+          var key = String(u.id || '').toUpperCase();
+          var o = (owners[key] || [])[0], t = (tenants[key] || [])[0];
+          var who = (o && o.n) || (t && t.n) || '\u2014';
+          var sub2 = t ? 'Tenanted \u00b7 ' + t.n : (u.occ || 'Owner occupied');
+          var row = el(
+            '<button type="button" class="rowbtn">' +
+              '<span class="pill">' + esc(u.id) + '</span>' +
+              '<span class="rowtext"><strong>' + esc(who) + '</strong><small>' + esc(sub2) + '</small></span>' +
+              '<svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg>' +
+            '</button>'
+          );
+          row.addEventListener('click', function () { openFlat(u.id); });
+          list.appendChild(row);
+        });
+      }
+      paint(box.input.value);
+    }, function (err) { failed(node, err); });
+  }
+
+  function openFlat(unitId) {
+    title.textContent = unitId;
+    sub.textContent = 'Flat';
+    setBack(function () { show('flats'); }, 'Back to flats');
+    view.innerHTML = '';
+    var node = view;
+    loading(node, 'Loading ' + unitId + '\u2026');
+
+    Promise.all([
+      api('units.profile', { unit_id: unitId }),
+      api('payments.getMonthlyHistory', { unit_id: unitId }).catch(function () { return []; })
+    ]).then(function (r) {
+      var p = r[0] || {}, history = r[1] || [];
+      node.innerHTML = '';
+      var u = p.unit || {};
+      sub.textContent = [u.tower ? 'Tower ' + u.tower : '', u.occupancy || '']
+        .filter(Boolean).join(' \u00b7 ') || 'Flat';
+
+      (p.owners || []).forEach(function (o) { node.appendChild(personCard('OWNER', o)); });
+      (p.tenants || []).forEach(function (t) { node.appendChild(personCard('TENANT', t)); });
+      if (!(p.owners || []).length && !(p.tenants || []).length) {
+        node.appendChild(el('<div class="card"><p class="dim">No owner or tenant on record for this flat.</p></div>'));
+      }
+
+      var veh = [];
+      (p.owners || []).forEach(function (o) { veh = veh.concat(parseVeh(o.vehicles_4w, '4W'), parseVeh(o.vehicles_2w, '2W')); });
+      (p.tenants || []).forEach(function (t) { veh = veh.concat(parseVeh(t.vehicle_4w, '4W'), parseVeh(t.vehicle_2w, '2W')); });
+      if (veh.length) {
+        var vc = el('<div class="card"><div class="klabel">VEHICLES</div></div>');
+        veh.forEach(function (v) {
+          vc.appendChild(el(
+            '<div class="vrow"><strong>' + esc(v.reg || '\u2014') + '</strong>' +
+            '<small>' + esc([v.make, v.model, v.colour].filter(Boolean).join(' \u00b7 ') || v.wheels) + '</small></div>'
+          ));
+        });
+        node.appendChild(vc);
+      }
+
+      if (history.length) {
+        var hc = el('<div class="card"><div class="klabel">PAYMENTS RECEIVED</div></div>');
+        history.slice(0, 12).forEach(function (m) {
+          hc.appendChild(el(
+            '<div class="row"><span>' + esc(monthName(m.month)) + '</span><span>' +
+            esc(rupees(m.totalVerified) || '\u2014') + '</span></div>'
+          ));
+        });
+        node.appendChild(hc);
+      }
+    }).catch(function (err) { failed(node, err); });
+  }
+
+  function personCard(kind, p) {
+    var c = el('<div class="card"><div class="klabel">' + esc(kind) + '</div></div>');
+    c.appendChild(el('<div class="pname">' + esc(p.name || '\u2014') + '</div>'));
+    if (p.exec_member_title) c.appendChild(el('<div class="dim">' + esc(p.exec_member_title) + '</div>'));
+    var acts = el('<div class="acts"></div>');
+    var tel = telHref(p.phone);
+    if (tel) acts.appendChild(el('<a class="act primary-act" href="tel:' + esc(tel) + '">Call</a>'));
+    if (p.email) acts.appendChild(el('<a class="act" href="mailto:' + esc(p.email) + '">Email</a>'));
+    if (acts.childNodes.length) c.appendChild(acts);
+    if (p.phone) c.appendChild(el('<div class="dim">' + esc(telText(p.phone)) + '</div>'));
+    return c;
+  }
+
+  function parseVeh(json, wheels) {
+    try {
+      var a = JSON.parse(json || '[]');
+      if (!a || !a.length) return [];
+      return a.filter(function (v) { return v && (v.reg || v.make || v.model); })
+              .map(function (v) { v.wheels = wheels; return v; });
+    } catch (e) { return []; }
+  }
+
+  var MONTHS = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+  function monthName(m) {
+    var s2 = String(m || ''), bits = s2.split('-');
+    if (bits.length < 2) return s2 || '\u2014';
+    var i = Number(bits[1]) - 1;
+    return (MONTHS[i] || bits[1]) + ' ' + bits[0];
+  }
+
+  // ── Vehicles ───────────────────────────────────────────────
+  // Plates are written inconsistently (spaces, dashes, case), so both
+  // the query and the stored value are stripped to alphanumerics
+  // before comparing. "kl01ab", "KL 01 AB" and "1234" all hit.
+  function plateKey(s2) { return String(s2 || '').toUpperCase().replace(/[^A-Z0-9]/g, ''); }
+
+  function renderVehicles(node) {
+    loading(node, 'Loading the vehicle registry\u2026');
+    var people = {};
+    // The directory is usually already cached from Home; if not, a
+    // missing phone only costs the Call button, so it never blocks.
+    once('dir', 'dashboard.data', {}).then(function (d) {
+      people = byUnit((d && d.owners || []).concat(d && d.tenants || []));
+    }).catch(function () {});
+
+    cached('registry', 'forms.getVehicleRegistry', {}, function (r, isStale, at) {
+      var reg = (r && r.vehicles) || [];
+      node.innerHTML = '';
+      var box = searchBox('Number plate, e.g. 1234', 'veh-q', paint);
+      var hint = el('<p class="count"></p>');
+      var out = el('<div class="list"></div>');
+      node.appendChild(box.node);
+      node.appendChild(hint);
+      node.appendChild(out);
+
+      function paint(q) {
+        var key = plateKey(q);
+        out.innerHTML = '';
+        if (!key) {
+          hint.textContent = reg.length + ' vehicles on record' +
+            (isStale ? ' \u00b7 saved copy, refreshing\u2026' : '');
+          out.appendChild(el('<div class="state"><p>Type any part of a number plate.<br>Spaces and case do not matter.</p></div>'));
+          return;
+        }
+        var hits = reg.filter(function (v) { return plateKey(v.reg).indexOf(key) > -1; });
+        hint.textContent = hits.length + (hits.length === 1 ? ' match' : ' matches');
+        if (!hits.length) {
+          out.appendChild(el('<div class="state"><p>No vehicle on record matches <b>' + esc(q) + '</b>.</p></div>'));
+          return;
+        }
+        hits.slice(0, 25).forEach(function (v) {
+          var unit = String(v.unit_id || '').toUpperCase();
+          var card = el('<div class="card vcard"></div>');
+          card.appendChild(el('<div class="plate">' + esc(v.reg || '\u2014') + '</div>'));
+          card.appendChild(el('<div class="dim">' +
+            esc([v.make, v.model, v.colour, v.wheels].filter(Boolean).join(' \u00b7 ')) + '</div>'));
+          var jump = el(
+            '<button type="button" class="rowbtn inner">' +
+              '<span class="pill">' + esc(v.unit_id || '?') + '</span>' +
+              '<span class="rowtext"><strong>' + esc(v.name || '\u2014') + '</strong><small>' + esc(v.who || '') + '</small></span>' +
+              '<svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg>' +
+            '</button>'
+          );
+          jump.addEventListener('click', function () { if (v.unit_id) openFlat(v.unit_id); });
+          card.appendChild(jump);
+          var match = (people[unit] || []).filter(function (x) {
+            return String(x.n || '').indexOf(String(v.name || '')) > -1;
+          })[0] || (people[unit] || [])[0];
+          var tel = match && telHref(firstPhone(match.p));
+          if (tel) card.appendChild(el('<a class="act primary-act wide" href="tel:' + esc(tel) +
+            '">Call ' + esc(v.who === 'Tenant' ? 'the tenant' : 'the owner') + '</a>'));
+          out.appendChild(card);
+        });
+        if (hits.length > 25) out.appendChild(el('<p class="count">Showing 25 of ' + hits.length + '. Type more to narrow it.</p>'));
+      }
+      paint(box.input.value);
+    }, function (err) { failed(node, err); });
   }
 
   function renderMore(node) {
