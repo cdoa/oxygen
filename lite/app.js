@@ -34,7 +34,7 @@
   //
   // Raise this, lite/version.json and cdoa/oxygen-code's VERSION file
   // together: they are three copies of one fact.
-  var O2_BUILD = '1.16';
+  var O2_BUILD = '1.17';
 
   // NOTE ON BANK DETAILS
   // They are deliberately NOT in this file. cdoa/oxygen is a PUBLIC
