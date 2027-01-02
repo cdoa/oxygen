@@ -212,3 +212,36 @@ button { font: inherit; }
   fill: none; stroke: currentColor; stroke-width: 2;
   stroke-linecap: round; stroke-linejoin: round;
 }
+
+/* ── LPG ───────────────────────────────────────────────────────── */
+.chips {
+  display: flex; gap: 7px; overflow-x: auto; padding-bottom: 4px; margin-bottom: 12px;
+  scrollbar-width: none; -webkit-overflow-scrolling: touch;
+}
+.chips::-webkit-scrollbar { display: none; }
+.chip {
+  flex: none; min-height: 34px; padding: 0 14px; cursor: pointer;
+  background: var(--surface); border: 1px solid var(--line); border-radius: 999px;
+  color: var(--muted); font-size: 12.5px; font-weight: 500;
+}
+.chip.on { background: var(--accent-soft); border-color: rgba(34,211,238,.45); color: var(--accent); font-weight: 600; }
+
+.lrow {
+  background: var(--surface); border: 1px solid var(--line); border-radius: 12px;
+  padding: 11px 13px; margin-bottom: 9px;
+}
+.lhead { display: flex; align-items: center; gap: 9px; }
+.pill.sm { min-width: 44px; height: 26px; font-size: 11.5px; border-radius: 7px; }
+.lname {
+  flex: 1; min-width: 0; font-size: 12.5px; color: #C5D8E6;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.flag { flex: none; color: var(--warn); font-size: 13px; }
+.chipst { flex: none; font-size: 9.5px; font-weight: 600; padding: 3px 8px; border-radius: 999px; }
+.chipst.paid { background: rgba(34,211,238,.13); color: #67E8F9; }
+.chipst.due  { background: rgba(251,191,36,.15); color: var(--warn); }
+.lmeta {
+  display: flex; align-items: baseline; justify-content: space-between; gap: 10px; margin-top: 9px;
+  font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums;
+}
+.lmeta b { font-size: 13.5px; font-weight: 700; color: var(--text); }
