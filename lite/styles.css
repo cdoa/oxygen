@@ -204,3 +204,11 @@ button { font: inherit; }
   font: 400 12px/1.65 ui-monospace, SFMono-Regular, Menlo, monospace;
   white-space: pre-wrap; word-break: break-word; user-select: all;
 }
+
+/* Copy button: icon left, label beside it. */
+.copybtn { display: flex; align-items: center; justify-content: center; gap: 9px; }
+.copybtn svg {
+  width: 16px; height: 16px; flex: none;
+  fill: none; stroke: currentColor; stroke-width: 2;
+  stroke-linecap: round; stroke-linejoin: round;
+}

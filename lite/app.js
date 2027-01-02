@@ -246,7 +246,8 @@
           dl.appendChild(el('<div class="brow"><span>' + esc(l[0]) + '</span><b>' + esc(l[1]) + '</b></div>'));
         });
         card.appendChild(dl);
-        var btn = el('<button type="button" class="copybtn">Copy for WhatsApp</button>');
+        var btn = el('<button type="button" class="copybtn">' + COPY_ICON +
+                     '<span class="copylabel">Copy Bank Details</span></button>');
         btn.addEventListener('click', function () { copyBank(lines, btn, BANK.name); });
         card.appendChild(btn);
       } else {
@@ -278,14 +279,21 @@
     return out.join('\n');
   }
 
+  var COPY_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true">' +
+    '<rect x="9" y="9" width="11" height="11" rx="2"></rect>' +
+    '<path d="M5 15V5a2 2 0 0 1 2-2h8"></path></svg>';
+
   function copyBank(lines, btn, accountName) {
     var text = bankText(lines, accountName);
+    // Only the label changes, so the icon stays put and the button
+    // does not resize under the finger mid-tap.
+    var label = btn.querySelector('.copylabel');
     var done = function (ok) {
-      btn.textContent = ok ? 'Copied \u2014 paste into WhatsApp' : 'Press and hold to copy';
+      if (label) label.textContent = ok ? 'Copied' : 'Press and hold to copy';
       btn.classList.toggle('ok', !!ok);
       if (!ok) showFallback(text);
       setTimeout(function () {
-        btn.textContent = 'Copy for WhatsApp';
+        if (label) label.textContent = 'Copy Bank Details';
         btn.classList.remove('ok');
       }, 3200);
     };
