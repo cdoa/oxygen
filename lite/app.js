@@ -223,27 +223,29 @@
       var amount = rupees(bal.amount);
       var asOn = bal.date ? String(bal.date) : '';
 
-      var lines = BANK ? [
-        ['Bank',           BANK.bank],
-        ['Branch',         BANK.branch],
-        ['Account Name',   BANK.name],
-        ['Account Number', BANK.account],
-        ['IFSC Code',      BANK.ifsc],
-        ['Date',           asOn || '\u2014'],
-        ['Bank Balance',   amount || '\u2014']
-      ] : [
-        ['Date',         asOn || '\u2014'],
-        ['Bank Balance', amount || '\u2014']
-      ];
+      // Two separate things, deliberately not one card. The balance is
+      // information for a member. The account details are meant to be
+      // pasted to a new owner or tenant — and the association's balance
+      // is no part of that, which is why it is not among them.
+      var balCard = el('<div class="card"><div class="klabel">BANK BALANCE</div></div>');
+      balCard.appendChild(el('<div class="big">' + esc(amount || '\u2014') + '</div>'));
+      if (asOn) balCard.appendChild(el('<p class="dim">as on ' + esc(asOn) + '</p>'));
+      node.appendChild(balCard);
 
-      var card = el('<div class="card"><div class="klabel">BANK ' + (BANK ? 'DETAILS' : 'BALANCE') + '</div></div>');
-      if (amount) card.appendChild(el('<div class="big">' + esc(amount) + '</div>'));
-      var dl = el('<div class="bank"></div>');
-      lines.forEach(function (l) {
-        dl.appendChild(el('<div class="brow"><span>' + esc(l[0]) + '</span><b>' + esc(l[1]) + '</b></div>'));
-      });
-      card.appendChild(dl);
+      var card = el('<div class="card"><div class="klabel">ACCOUNT DETAILS</div></div>');
       if (BANK) {
+        var lines = [
+          ['Bank',           BANK.bank],
+          ['Branch',         BANK.branch],
+          ['Account Name',   BANK.name],
+          ['Account Number', BANK.account],
+          ['IFSC Code',      BANK.ifsc]
+        ];
+        var dl = el('<div class="bank"></div>');
+        lines.forEach(function (l) {
+          dl.appendChild(el('<div class="brow"><span>' + esc(l[0]) + '</span><b>' + esc(l[1]) + '</b></div>'));
+        });
+        card.appendChild(dl);
         var btn = el('<button type="button" class="copybtn">Copy for WhatsApp</button>');
         btn.addEventListener('click', function () { copyBank(lines, btn, BANK.name); });
         card.appendChild(btn);
