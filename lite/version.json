@@ -1,4 +1,4 @@
 {
   "version": "1.8",
-  "note": "The one release number for OXYGEN and OXYGEN Lite. app.js carries the same string in LITE_VERSION, and cdoa/oxygen-code's VERSION file carries it too. Raise all three together."
+  "note": "THE OXYGEN build number. app.js carries it as O2_BUILD and cdoa/oxygen-code's VERSION file carries it too — three copies of one fact, raised together. There is no separate version for the phone app."
 }

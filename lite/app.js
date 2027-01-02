@@ -25,15 +25,16 @@
 
   var STORE = 'oxygen_lite_session';
 
-  // ONE release number for the whole system — the same number the
-  // desktop app shows, from the VERSION file in cdoa/oxygen-code.
-  // Lite used to carry a build stamp of its own, which put two numbers
-  // on screen and left the reader to work out what their difference
-  // meant. There is one number now; where something is out of step the
-  // More tab says so in words instead.
+  // THE build number. There is one OXYGEN, and this is the version of
+  // it — not a number for the phone app and another for the server.
+  // Earlier drafts showed both and made the reader reconcile them;
+  // that is exactly the complication this avoids. Anything out of step
+  // is a problem for the app to report in a sentence, never a second
+  // number for someone to compare.
   //
-  // Raise this, lite/version.json and that VERSION file together.
-  var LITE_VERSION = '1.8';
+  // Raise this, lite/version.json and cdoa/oxygen-code's VERSION file
+  // together: they are three copies of one fact.
+  var O2_BUILD = '1.8';
 
   // NOTE ON BANK DETAILS
   // They are deliberately NOT in this file. cdoa/oxygen is a PUBLIC
@@ -857,31 +858,31 @@
       '</span></div></div>'
     ));
 
-    var vc = el('<div class="card"><div class="klabel">VERSION</div></div>');
-    vc.appendChild(el('<div class="big">' + esc(LITE_VERSION) + '</div>'));
+    var vc = el('<div class="card"><div class="klabel">O2 BUILD</div></div>');
+    vc.appendChild(el('<div class="big">' + esc(O2_BUILD) + '</div>'));
     var vbuilt = el('<p class="dim">Checking\u2026</p>');
     var vstate = el('<p class="dim"></p>');
     vc.appendChild(vbuilt);
     vc.appendChild(vstate);
     node.appendChild(vc);
 
-    // Two things can be out of step and one number cannot show both,
-    // so the number is what Lite is running and any discrepancy is
-    // described underneath:
-    //   this phone behind the site   -> a cached copy, offer to refresh
-    //   the site ahead of the server -> published here, not yet there
+    // One number on screen. The two checks behind it are plumbing the
+    // reader should never have to think about: whether this phone holds
+    // an older copy, and whether every part of the build is actually
+    // live. Either way they get one short sentence, never a second
+    // version to compare against the first.
     Promise.all([
       fetch('version.json?t=' + Date.now(), { cache: 'no-store' })
         .then(function (r) { return r.json(); }).catch(function () { return null; }),
       api('help.getVersionInfo', {}).catch(function () { return null; })
     ]).then(function (r) {
       var served = r[0] && r[0].version;
-      var server = r[1] && r[1].version;
-      vbuilt.textContent = (r[1] && r[1].built_at) ? 'Built ' + r[1].built_at : 'Build date unavailable';
+      var live = r[1] && r[1].version;
+      vbuilt.textContent = (r[1] && r[1].built_at) ? 'Built ' + r[1].built_at : '';
 
-      if (served && served !== LITE_VERSION) {
+      if (served && served !== O2_BUILD) {
         vstate.className = 'warn';
-        vstate.textContent = 'This phone is running a saved copy. Version ' + served + ' is available.';
+        vstate.textContent = 'Build ' + served + ' is available.';
         var up = el('<button type="button" class="ghost">Update now</button>');
         up.addEventListener('click', function () {
           up.disabled = true; up.textContent = 'Updating\u2026';
@@ -896,13 +897,13 @@
         vc.appendChild(up);
         return;
       }
-      if (server && server !== LITE_VERSION) {
+      if (live && live !== O2_BUILD) {
         vstate.className = 'warn';
-        vstate.textContent = 'OXYGEN itself is still on ' + server + '. The publish is pending, so the newest fixes are not live yet.';
+        vstate.textContent = 'Not fully live yet \u2014 some of this build is still being rolled out.';
         return;
       }
       vstate.className = 'dim';
-      vstate.textContent = server ? 'Up to date, and matching OXYGEN.' : 'Up to date.';
+      vstate.textContent = 'Up to date.';
     });
 
     if (installEvent) {
