@@ -284,10 +284,39 @@
         '</div></div>'
       ));
 
-      node.appendChild(el('<p class="count" style="text-align:center">' +
-        (isStale ? 'Showing saved copy from ' + esc(agoText(at)) + ' \u00b7 refreshing\u2026'
-                 : 'Updated ' + esc(agoText(at))) + '</p>'));
+      // One footer line, not two. Home already reported how fresh the
+      // data was; the build belongs beside it rather than as a second
+      // date for the reader to hold in their head.
+      var foot = el('<p class="foot"></p>');
+      node.appendChild(foot);
+      paintFoot(foot, isStale, at);
     }, function (err) { failed(node, err); });
+  }
+
+  // The build date comes from the server and effectively never
+  // changes, so it is fetched once, kept on disk, and shown from there
+  // on every later open. The request rides alongside the directory
+  // fetch rather than after it, so it costs no extra waiting.
+  function buildDate() {
+    var hit = diskRead('ver');
+    if (hit && hit.data) {
+      once('ver', function () { return Promise.resolve(hit.data); });
+      api('help.getVersionInfo', {}).then(function (v) { diskWrite('ver', v); }).catch(function () {});
+      return Promise.resolve(hit.data);
+    }
+    return once('ver', function () { return api('help.getVersionInfo', {}); })
+      .then(function (v) { diskWrite('ver', v); return v; })
+      .catch(function () { return null; });
+  }
+
+  function paintFoot(foot, isStale, at) {
+    var data = isStale ? 'saved copy from ' + agoText(at) + ', refreshing\u2026'
+                       : 'data updated ' + agoText(at);
+    foot.textContent = 'O2 ' + O2_BUILD + ' \u00b7 ' + data;
+    buildDate().then(function (v) {
+      if (!v || !v.built_at) return;
+      foot.textContent = 'O2 ' + O2_BUILD + ' \u00b7 built ' + v.built_at + ' \u00b7 ' + data;
+    });
   }
 
   // Plain text, because WhatsApp mangles anything else: no markdown,
