@@ -429,3 +429,7 @@ button { font: inherit; }
   overflow: hidden; text-overflow: ellipsis;
 }
 .cat span { display: block; font-size: 10px; color: var(--muted); margin-top: 3px; }
+
+/* Pending LPG month: a chip, not bare text */
+.chipst:not(.paid):not(.due) { background: rgba(147,174,196,.14); color: var(--muted); }
+.lmeta .when { flex: none; font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; }

@@ -34,7 +34,7 @@
   //
   // Raise this, lite/version.json and cdoa/oxygen-code's VERSION file
   // together: they are three copies of one fact.
-  var O2_BUILD = '1.18';
+  var O2_BUILD = '1.19';
 
   // NOTE ON BANK DETAILS
   // They are deliberately NOT in this file. cdoa/oxygen is a PUBLIC
@@ -146,7 +146,7 @@
   var TABS = {
     home:     { title: 'Home',     sub: 'Confident Daffodils',  render: renderHome },
     flats:    { title: 'Flats',    sub: 'Owners and residents', render: renderFlats },
-    lpg:      { title: 'LPG',      sub: 'Monthly readings',     render: renderLpg },
+    lpg:      { title: 'LPG',      sub: 'Readings by flat',     render: renderLpg },
     vehicles: { title: 'Vehicles', sub: 'Number plate lookup',  render: renderVehicles },
     forms:    { title: 'Forms/Docs', sub: 'Forms and archive',  render: renderForms }
   };
@@ -1038,6 +1038,12 @@
   }
 
   var MONTHS = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+  function niceDay(ymd) {
+    var b = String(ymd || '').split('-');
+    if (b.length < 3) return '';
+    var mi = Number(b[1]) - 1;
+    return Number(b[2]) + ' ' + (MONTHS[mi] || b[1]);
+  }
   function monthName(m) {
     var s2 = String(m || ''), bits = s2.split('-');
     if (bits.length < 2) return s2 || '\u2014';
@@ -1125,127 +1131,174 @@
   // decides it on the desktop (isPaid = d && d.payment_date), and the
   // two must not disagree; paid_status carries 'Verified'/'Pending',
   // which is a different question.
-  var lpgMonth = null;
 
+  // ── LPG ───────────────────────────────────────────────────
+  // Built like Flats: the register first, one flat at a time after
+  // that. The month picker is gone — nobody arrives knowing which
+  // month they want; they arrive knowing which flat.
   function renderLpg(node, seq) {
-    loading(node, 'Loading readings\u2026');
-    once('dir', fetchDirectory).catch(function () { return null; }).then(function (d) {
-      var year = Number((d && (d.viewYear || d.activeYear))) || new Date().getFullYear();
-      var people = byUnit((d && d.owners || []).concat(d && d.tenants || []));
-      if (!lpgMonth) {
-        var now = new Date();
-        lpgMonth = (now.getFullYear() === year) ? now.getMonth() + 1 : 12;
+    loading(node, 'Loading the register\u2026');
+    cached('dir', fetchDirectory, null, function (d, isStale, at) {
+      if (!current(seq)) return;
+      var units = (d && d.units) || [];
+      var owners = byUnit(d && d.owners), tenants = byUnit(d && d.tenants);
+      node.innerHTML = '';
+
+      var list = el('<div class="list"></div>');
+      var count = el('<p class="count"></p>');
+      var box = searchBox('Flat number or name', 'lpg-q', paint);
+      node.appendChild(box.node);
+      node.appendChild(count);
+      node.appendChild(list);
+
+      function paint(q) {
+        q = String(q || '').trim().toLowerCase();
+        var rows = units.filter(function (u) {
+          if (!q) return true;
+          var id = String(u.id || '').toLowerCase();
+          if (id.indexOf(q) > -1) return true;
+          var key = String(u.id || '').toUpperCase();
+          var names = (owners[key] || []).concat(tenants[key] || [])
+            .map(function (x) { return String(x.n || '') + ' ' + String(x.p || ''); })
+            .join(' ').toLowerCase();
+          return names.indexOf(q) > -1;
+        });
+        count.textContent = rows.length + (rows.length === 1 ? ' flat' : ' flats') +
+          (isStale ? ' \u00b7 saved copy, refreshing\u2026' : '');
+        list.innerHTML = '';
+        if (!rows.length) {
+          list.appendChild(el('<div class="state"><p>No flat matches that.</p></div>'));
+          return;
+        }
+        rows.forEach(function (u) {
+          var key = String(u.id || '').toUpperCase();
+          var o = (owners[key] || [])[0], t = (tenants[key] || [])[0];
+          var who = (t && t.n) || (o && o.n) || '\u2014';
+          var row = el(
+            '<button type="button" class="rowbtn">' +
+              '<span class="pill">' + esc(u.id) + '</span>' +
+              '<span class="rowtext"><strong>' + esc(who) + '</strong>' +
+              '<small>' + esc(t ? 'Tenant' : 'Owner') + '</small></span>' +
+              '<svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg>' +
+            '</button>'
+          );
+          row.addEventListener('click', function () { openLpg(u.id); });
+          list.appendChild(row);
+        });
       }
-      if (current(seq)) paintLpg(node, year, people, seq);
-    });
+      paint(box.input.value);
+    }, function (err) { if (current(seq)) failed(node, err); });
   }
 
-  function paintLpg(node, year, people, seq) {
-    node.innerHTML = '';
-    sub.textContent = 'Readings \u00b7 ' + year;
+  function openLpg(unitId) {
+    var seq = newView();
+    title.textContent = unitId;
+    sub.textContent = 'LPG readings';
+    setBack(function () { show('lpg'); }, 'Back to LPG');
+    view.innerHTML = '';
+    var node = view;
+    loading(node, 'Loading ' + unitId + '\u2026');
 
-    var chips = el('<div class="chips"></div>');
-    MONTHS.forEach(function (name, i) {
-      var m = i + 1;
-      var c = el('<button type="button" class="chip' + (m === lpgMonth ? ' on' : '') + '">' + esc(name) + '</button>');
-      c.addEventListener('click', function () {
-        if (m === lpgMonth) return;
-        lpgMonth = m;
-        paintLpg(node, year, people, seq);
-      });
-      chips.appendChild(c);
-    });
-    node.appendChild(chips);
-
-    var summary = el('<div class="card"></div>');
-    var box = searchBox('Flat number or resident', 'lpg-q', function (q) { paintRows(q); });
-    var list = el('<div class="list"></div>');
-    node.appendChild(summary);
-    node.appendChild(box.node);
-    node.appendChild(list);
-
-    var spin = el('<div class="state"><div class="spinner"></div><p>Loading ' +
-                  esc(MONTHS[lpgMonth - 1]) + ' ' + year + '\u2026</p></div>');
-    list.appendChild(spin);
-
-    var rows = [];
-    var key = 'lpg-' + year + '-' + lpgMonth;
-    cached(key, 'lpg.getMonth', { year: year, month: lpgMonth }, function (byUnitId, isStale, at) {
+    api('lpg.getUnitHistory', { unit_id: unitId }).then(function (rows) {
       if (!current(seq)) return;
-      rows = [];
-      for (var u in byUnitId) {
-        if (Object.prototype.hasOwnProperty.call(byUnitId, u)) rows.push(byUnitId[u]);
-      }
-      rows.sort(function (a, b) { return String(a.unit_id).localeCompare(String(b.unit_id)); });
-
-      var total = 0, paid = 0, consumed = 0;
-      rows.forEach(function (r) {
-        total += Number(r.amount) || 0;
-        consumed += Number(r.consumed) || 0;
-        if (r.payment_date) paid++;
-      });
-      summary.innerHTML = '';
-      summary.appendChild(el('<div class="klabel">' + esc(MONTHS[lpgMonth - 1].toUpperCase()) + ' ' + year + '</div>'));
-      summary.appendChild(el('<div class="big">' + esc(rupees(total) || '\u20B90') + '</div>'));
-      summary.appendChild(el('<div class="grid2" style="margin-top:12px">' +
-        '<div class="stat"><b>' + rows.length + '</b><span>Readings</span></div>' +
-        '<div class="stat"><b>' + paid + '</b><span>Paid</span></div>' +
-        '<div class="stat"><b>' + (rows.length - paid) + '</b><span>Unpaid</span></div>' +
-        '<div class="stat"><b>' + (Math.round(consumed * 1000) / 1000) + '</b><span>NM\u00B3 total</span></div>' +
-        '</div>'));
-      if (isStale) summary.appendChild(el('<p class="dim">Saved copy, refreshing\u2026</p>'));
-      paintRows(box.input.value);
-    }, function (err) {
-      if (!current(seq)) return;
-      list.innerHTML = '';
-      failed(list, err);
-    });
-
-    function paintRows(q) {
-      q = String(q || '').trim().toLowerCase();
-      list.innerHTML = '';
-      var shown = rows.filter(function (r) {
-        if (!q) return true;
-        var u = String(r.unit_id || '').toLowerCase();
-        if (u.indexOf(q) > -1) return true;
-        var names = (people[String(r.unit_id || '').toUpperCase()] || [])
-          .map(function (x) { return String(x.n || ''); }).join(' ').toLowerCase();
-        return names.indexOf(q) > -1;
-      });
-      if (!shown.length) {
-        list.appendChild(el('<div class="state"><p>' +
-          (rows.length ? 'No flat matches that.'
-                       : 'No readings recorded for ' + esc(MONTHS[lpgMonth - 1]) + ' ' + year + '.') +
-          '</p></div>'));
+      node.innerHTML = '';
+      rows = rows || [];
+      if (!rows.length) {
+        node.appendChild(el('<div class="state"><h2>No readings</h2>' +
+          '<p>Nothing has been recorded for ' + esc(unitId) + '.</p></div>'));
         return;
       }
-      shown.forEach(function (r) {
-        var who = (people[String(r.unit_id || '').toUpperCase()] || [])[0];
-        var isPaid = !!r.payment_date;
-        var card = el('<div class="lrow"></div>');
-        card.appendChild(el(
-          '<div class="lhead">' +
-            '<span class="pill sm">' + esc(r.unit_id || '?') + '</span>' +
-            '<span class="lname">' + esc((who && who.n) || '\u2014') + '</span>' +
-            (r.flagged ? '<span class="flag" title="Flagged">\u26A0</span>' : '') +
-            '<span class="chipst ' + (isPaid ? 'paid' : 'due') + '">' + (isPaid ? 'Paid' : 'Unpaid') + '</span>' +
-          '</div>'
-        ));
-        var prev = (r.previous_reading === null || r.previous_reading === undefined) ? '\u2014' : r.previous_reading;
-        var curr = (r.current_reading === null || r.current_reading === undefined) ? '\u2014' : r.current_reading;
-        card.appendChild(el(
-          '<div class="lmeta">' +
-            '<span>' + esc(prev) + ' \u2192 ' + esc(curr) + '</span>' +
-            '<span>' + esc(r.consumed === null || r.consumed === undefined ? '\u2014' : r.consumed) + ' NM\u00B3</span>' +
-            '<b>' + esc(rupees(r.amount) || '\u2014') + '</b>' +
-          '</div>'
-        ));
-        list.appendChild(card);
+
+      // ── Totals, all time ──
+      var billed = 0, received = 0, gas = 0, unpaid = 0;
+      rows.forEach(function (r) {
+        billed += Number(r.amount) || 0;
+        gas    += Number(r.consumed) || 0;
+        if (r.live_paid_amount !== null && r.live_paid_amount !== undefined) {
+          received += Number(r.live_paid_amount) || 0;
+        }
+        if (r.live_status === 'Unpaid') unpaid++;
       });
-      if (shown.length !== rows.length) {
-        list.appendChild(el('<p class="count">' + shown.length + ' of ' + rows.length + '</p>'));
-      }
-    }
+
+      var sc = el('<div class="card"><div class="klabel">LPG, ALL TIME</div></div>');
+      sc.appendChild(el('<div class="big">' + esc(rupees(billed) || '\u20B90') + '</div>'));
+      sc.appendChild(el('<div class="grid2" style="margin-top:12px">' +
+        '<div class="stat"><b>' + rows.length + '</b><span>Readings</span></div>' +
+        '<div class="stat"><b>' + esc(rupees(received) || '\u20B90') + '</b><span>Received</span></div>' +
+        '<div class="stat"><b>' + unpaid + '</b><span>Unpaid</span></div>' +
+        '<div class="stat"><b>' + (Math.round(gas * 1000) / 1000) + '</b><span>NM\u00B3 total</span></div>' +
+        '</div>'));
+      node.appendChild(sc);
+
+      // ── Year by year, collapsed, exactly as the flat's payments ──
+      var hc = el('<div class="card"><div class="klabel">READINGS</div></div>');
+      var byYear = {};
+      rows.forEach(function (r) {
+        var y = String(r.year || '\u2014');
+        if (!byYear[y]) byYear[y] = [];
+        byYear[y].push(r);
+      });
+
+      Object.keys(byYear).sort().reverse().forEach(function (y) {
+        var g = byYear[y].slice().sort(function (a, b) { return (b.month || 0) - (a.month || 0); });
+        var tot = 0, paid = 0, owing = 0;
+        g.forEach(function (r) {
+          tot += Number(r.amount) || 0;
+          if (r.live_status === 'Paid' || r.live_status === 'Mismatch') paid++;
+          if (r.live_status === 'Unpaid') owing++;
+        });
+
+        // A month still Pending is not yet due, so it is not a debt.
+        // Only a month the service itself calls Unpaid gets the amber.
+        var tag = paid === g.length
+          ? '<span class="tag ok">\u2713 All paid</span>'
+          : '<span class="tag' + (owing ? ' due' : '') + '">' +
+            paid + ' of ' + g.length + ' paid</span>';
+
+        var body = el('<div class="yrbody"></div>');
+        g.forEach(function (r) {
+          var st = r.live_status || 'Pending';
+          var cls = (st === 'Paid') ? 'paid' : (st === 'Pending' ? '' : 'due');
+          var card = el('<div class="lrow"></div>');
+          card.appendChild(el(
+            '<div class="lhead">' +
+              '<span class="pill sm">' + esc(MONTHS[(r.month || 1) - 1] || '?') + '</span>' +
+              '<span class="lname">' + esc(rupees(r.amount) || '\u2014') + '</span>' +
+              (r.flagged ? '<span class="flag" title="Flagged">\u26A0</span>' : '') +
+              '<span class="chipst ' + cls + '">' + esc(st) + '</span>' +
+            '</div>'
+          ));
+          var prev = (r.previous_reading === null || r.previous_reading === undefined) ? '\u2014' : r.previous_reading;
+          var curr = (r.current_reading === null || r.current_reading === undefined) ? '\u2014' : r.current_reading;
+          card.appendChild(el(
+            '<div class="lmeta">' +
+              '<span>' + esc(prev) + ' \u2192 ' + esc(curr) + '</span>' +
+              '<span>' + esc(r.consumed === null || r.consumed === undefined ? '\u2014' : r.consumed) + ' NM\u00B3</span>' +
+              '<span class="when">' + esc(niceDay(r.live_payment_date)) + '</span>' +
+            '</div>'
+          ));
+          body.appendChild(card);
+        });
+        body.hidden = true;   // every year starts closed
+
+        var head = el(
+          '<button type="button" class="yr" aria-expanded="false">' +
+            '<svg class="yrchev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg>' +
+            '<span class="yrname">' + esc(y) + '</span>' + tag +
+            '<b>' + esc(rupees(tot) || '\u20B90') + '</b>' +
+          '</button>'
+        );
+        head.addEventListener('click', function () {
+          var nowOpen = body.hidden;
+          body.hidden = !nowOpen;
+          head.setAttribute('aria-expanded', nowOpen ? 'true' : 'false');
+          head.querySelector('.yrchev').classList.toggle('open', nowOpen);
+        });
+        hc.appendChild(head);
+        hc.appendChild(body);
+      });
+      node.appendChild(hc);
+    }, function (err) { if (current(seq)) failed(node, err); });
   }
 
   // ── Forms/Docs ────────────────────────────────────────────

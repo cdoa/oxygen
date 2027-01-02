@@ -1,4 +1,4 @@
 {
-  "version": "1.18",
+  "version": "1.19",
   "note": "THE OXYGEN build number. app.js carries it as O2_BUILD and cdoa/oxygen-code's VERSION file carries it too — three copies of one fact, raised together. There is no separate version for the phone app."
 }
