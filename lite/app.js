@@ -25,6 +25,11 @@
 
   var STORE = 'oxygen_lite_session';
 
+  // This client's build. version.json on the server carries the same
+  // string; when they differ, this phone is running a cached copy and
+  // the More tab says so. Raise BOTH together on every change to lite/.
+  var LITE_BUILD = '2027-01-02.1';
+
   // NOTE ON BANK DETAILS
   // They are deliberately NOT in this file. cdoa/oxygen is a PUBLIC
   // repository and everything here is served to anyone who asks, so a
@@ -514,9 +519,11 @@
 
     Promise.all([
       api('units.profile', { unit_id: unitId }),
-      api('payments.getMonthlyHistory', { unit_id: unitId }).catch(function () { return []; })
+      api('payments.getMonthlyHistory', { unit_id: unitId }).catch(function () { return []; }),
+      once('dir', 'dashboard.data', {}).catch(function () { return null; })
     ]).then(function (r) {
       var p = r[0] || {}, history = r[1] || [];
+      var activeYear = Number((r[2] && (r[2].viewYear || r[2].activeYear))) || 0;
       node.innerHTML = '';
       var u = p.unit || {};
       sub.textContent = [u.tower ? 'Tower ' + u.tower : '', u.occupancy || '']
@@ -544,12 +551,22 @@
 
       if (history.length) {
         var hc = el('<div class="card"><div class="klabel">PAYMENTS RECEIVED</div></div>');
+        var suspect = 0;
         history.slice(0, 12).forEach(function (m) {
+          var bad = monthLooksWrong(m.month, activeYear);
+          if (bad) suspect++;
           hc.appendChild(el(
-            '<div class="row"><span>' + esc(monthName(m.month)) + '</span><span>' +
+            '<div class="row' + (bad ? ' flagrow' : '') + '"><span>' +
+            (bad ? '\u26A0 ' : '') + esc(monthName(m.month)) + '</span><span>' +
             esc(rupees(m.totalVerified) || '\u2014') + '</span></div>'
           ));
         });
+        if (suspect) {
+          hc.appendChild(el('<p class="warn">' + suspect +
+            (suspect === 1 ? ' date looks wrong' : ' dates look wrong') +
+            '. Lite shows what is stored \u2014 check the Payments sheet for ' +
+            esc(unitId) + '.</p>'));
+        }
         node.appendChild(hc);
       }
     }).catch(function (err) { failed(node, err); });
@@ -575,6 +592,18 @@
       return a.filter(function (v) { return v && (v.reg || v.make || v.model); })
               .map(function (v) { v.wheels = wheels; return v; });
     } catch (e) { return []; }
+  }
+
+  // A payment stamped years into the future is a data-entry or import
+  // error, not a prepayment. Lite shows it ANYWAY — hiding a real row
+  // would be worse than a confusing one — but marks it, because the
+  // year-filtered views elsewhere skip it entirely and it can sit
+  // unnoticed for a long time. Next year is legitimate, so the line is
+  // drawn one year past the year OXYGEN is working in.
+  function monthLooksWrong(monthKey, activeYear) {
+    var y = Number(String(monthKey || '').split('-')[0]);
+    if (!y || !activeYear) return false;
+    return y > Number(activeYear) + 1 || y < Number(activeYear) - 12;
   }
 
   var MONTHS = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
@@ -794,6 +823,56 @@
       esc(s.exp ? new Date(Number(s.exp)).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) : 'Unknown') +
       '</span></div></div>'
     ));
+
+    var vc = el('<div class="card"><div class="klabel">VERSION</div></div>');
+    vc.appendChild(el('<div class="row"><span>Lite build</span><b>' + esc(LITE_BUILD) + '</b></div>'));
+    var vserver = el('<div class="row"><span>OXYGEN server</span><b>checking\u2026</b></div>');
+    vc.appendChild(vserver);
+    var vstate = el('<p class="dim">Checking for a newer Lite\u2026</p>');
+    vc.appendChild(vstate);
+    node.appendChild(vc);
+
+    // The server's build, stamped into Version.gs by the deploy workflow.
+    api('help.getVersionInfo', {}).then(function (v) {
+      vserver.querySelector('b').textContent = (v && v.version ? 'v' + v.version : 'unknown') +
+        (v && v.build && v.build !== 'unknown' ? ' \u00b7 ' + v.build : '');
+      if (v && v.built_at) vc.insertBefore(el('<div class="row"><span>Server built</span><b>' +
+        esc(v.built_at) + '</b></div>'), vstate);
+    }).catch(function () {
+      vserver.querySelector('b').textContent = 'unavailable';
+    });
+
+    // Is this phone running the build the site is serving? version.json
+    // bypasses the service worker, so a cached copy cannot mask a new one.
+    fetch('version.json?t=' + Date.now(), { cache: 'no-store' })
+      .then(function (r) { return r.json(); })
+      .then(function (j) {
+        var served = j && j.build;
+        if (!served) throw new Error('no build');
+        if (served === LITE_BUILD) {
+          vstate.textContent = 'Lite is up to date.';
+          return;
+        }
+        vstate.innerHTML = '';
+        vstate.appendChild(el('<span class="warn-inline">A newer Lite is available (' +
+          esc(served) + '). This phone is running a cached copy.</span>'));
+        var up = el('<button type="button" class="ghost">Update now</button>');
+        up.addEventListener('click', function () {
+          up.disabled = true;
+          up.textContent = 'Updating\u2026';
+          var done = function () { location.reload(); };
+          if (!window.caches) return done();
+          caches.keys()
+            .then(function (ks) { return Promise.all(ks.map(function (k) { return caches.delete(k); })); })
+            .then(function () {
+              return navigator.serviceWorker && navigator.serviceWorker.getRegistration();
+            })
+            .then(function (reg) { return reg ? reg.unregister() : null; })
+            .then(done, done);
+        });
+        vc.appendChild(up);
+      })
+      .catch(function () { vstate.textContent = 'Could not check for updates.'; });
 
     if (installEvent) {
       var add = el('<button type="button" class="ghost">Add to Home Screen</button>');

@@ -5,7 +5,7 @@
    be written to disk by this worker, and a stale balance is worse than
    no balance. Requests to script.google.com always go to the network.  */
 
-const VERSION = 'oxygen-lite-v1';
+const VERSION = 'oxygen-lite-2027-01-02.1';
 const SHELL = [
   './',
   './index.html',
@@ -34,6 +34,11 @@ self.addEventListener('fetch', (e) => {
   // Never touch the API, and never cache anything cross-origin.
   if (url.origin !== self.location.origin) return;
   if (e.request.method !== 'GET') return;
+
+  // version.json must ALWAYS come from the network. It is how the app
+  // finds out a newer build exists; serving it from the cache would
+  // mean a stale copy could never learn it was stale.
+  if (url.pathname.indexOf('version.json') > -1) return;
 
   // Shell: cache first, then refresh in the background.
   e.respondWith(

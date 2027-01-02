@@ -1,0 +1,4 @@
+{
+  "build": "2027-01-02.1",
+  "note": "Written by hand with every change to lite/. app.js carries the same string in LITE_BUILD; if the two disagree, the phone is running a cached copy."
+}
