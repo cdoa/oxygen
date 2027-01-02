@@ -331,3 +331,83 @@ button { font: inherit; }
 /* Payment-type tabs inside the card. */
 .chips.tight { margin: 10px 0 4px; }
 .chips.tight .chip { min-height: 30px; padding: 0 12px; font-size: 12px; }
+
+/* ── Burger, drawer and the Forms/Docs screen ──────────────────── */
+.menubtn {
+  flex: none; width: 40px; height: 40px; padding: 0;
+  display: grid; place-items: center;
+  background: none; border: 0; border-radius: 10px; cursor: pointer;
+  color: var(--text);
+}
+.menubtn:active { background: rgba(147,174,196,.14); }
+.menubtn svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
+
+.drawer-wrap { position: fixed; inset: 0; z-index: 40; display: flex; }
+.drawer-back { position: absolute; inset: 0; background: rgba(2,8,15,.66); }
+.drawer {
+  position: relative; z-index: 1;
+  width: min(86vw, 330px); max-height: 100%;
+  display: flex; flex-direction: column;
+  background: var(--surface);
+  border-right: 1px solid var(--line);
+  padding: calc(14px + var(--safe-t)) 16px calc(18px + var(--safe-b));
+  overflow-y: auto; -webkit-overflow-scrolling: touch;
+  animation: drawer-in .17s ease-out;
+}
+@keyframes drawer-in { from { transform: translateX(-10px); opacity: .4; } }
+@media (prefers-reduced-motion: reduce) { .drawer { animation: none; } }
+
+.drawer-head { display: flex; align-items: center; gap: 11px; margin-bottom: 16px; }
+.drawer-head img { border-radius: 9px; background: var(--brand); flex: none; }
+.drawer-head div { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.drawer-head strong { font-size: 16px; font-weight: 700; letter-spacing: -.2px; }
+.drawer-head span { font-size: 11px; color: var(--muted); margin-top: 1px; }
+.drawer-x {
+  flex: none; width: 34px; height: 34px; padding: 0;
+  display: grid; place-items: center;
+  background: none; border: 1px solid var(--line); border-radius: 9px;
+  color: var(--text); cursor: pointer;
+}
+.drawer-x svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
+.drawer-body > .ghost { width: 100%; margin-top: 12px; }
+.drawer-note { font-size: 11.5px; line-height: 1.5; color: var(--muted); margin: 16px 0 0; }
+
+.formlist { display: flex; flex-direction: column; gap: 10px; }
+.formrow { display: flex; gap: 10px; }
+.formopen, .formcopy {
+  min-height: 46px; display: flex; align-items: center; justify-content: center; gap: 8px;
+  border-radius: 11px; font-size: 13.5px; font-weight: 600;
+  padding: 0 12px; cursor: pointer; text-decoration: none;
+}
+.formopen {
+  flex: 1 1 0; min-width: 0;
+  background: var(--brand); color: #fff; border: 1px solid var(--brand);
+}
+.formopen:active { filter: brightness(1.12); }
+.formopen .ft { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.formopen .fi { flex: none; display: grid; place-items: center; }
+.formopen .fi svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linejoin: round; }
+.formcopy {
+  flex: 0 0 132px;
+  background: transparent; color: var(--text); border: 1px solid var(--line);
+}
+.formcopy svg { width: 15px; height: 15px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linejoin: round; }
+.formcopy.ok { color: var(--accent); border-color: rgba(34,211,238,.4); background: var(--accent-soft); }
+
+.archhead { display: flex; align-items: center; gap: 12px; margin: 22px 0 12px; }
+.archhead::before, .archhead::after { content: ""; flex: 1; height: 1px; background: var(--line); }
+.archhead span { font-size: 11px; font-weight: 700; letter-spacing: 1.4px; color: var(--muted); }
+
+.docwrap { display: flex; flex-direction: column; gap: 8px; }
+.docrow {
+  display: flex; align-items: center; gap: 11px;
+  min-height: 48px; padding: 8px 13px;
+  background: var(--surface); border: 1px solid var(--line); border-radius: 11px;
+  color: inherit; text-decoration: none;
+}
+.docrow:active { border-color: rgba(34,211,238,.34); }
+.docrow .di { flex: none; display: grid; place-items: center; color: var(--accent); }
+.docrow .di svg { width: 19px; height: 19px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linejoin: round; }
+.docrow .dt { min-width: 0; display: flex; flex-direction: column; }
+.docrow .dt b { font-size: 13.5px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.docrow .dt i { font-size: 11px; font-style: normal; color: var(--muted); margin-top: 2px; }

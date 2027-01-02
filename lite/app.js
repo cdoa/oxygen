@@ -34,7 +34,7 @@
   //
   // Raise this, lite/version.json and cdoa/oxygen-code's VERSION file
   // together: they are three copies of one fact.
-  var O2_BUILD = '1.13';
+  var O2_BUILD = '1.14';
 
   // NOTE ON BANK DETAILS
   // They are deliberately NOT in this file. cdoa/oxygen is a PUBLIC
@@ -148,7 +148,7 @@
     flats:    { title: 'Flats',    sub: 'Owners and residents', render: renderFlats },
     lpg:      { title: 'LPG',      sub: 'Monthly readings',     render: renderLpg },
     vehicles: { title: 'Vehicles', sub: 'Number plate lookup',  render: renderVehicles },
-    more:     { title: 'More',     sub: 'Forms and account',    render: renderMore }
+    forms:    { title: 'Forms/Docs', sub: 'Forms and archive',  render: renderForms }
   };
 
   // Detail views live inside a tab rather than as tabs of their own, so
@@ -157,14 +157,23 @@
   function setBack(fn, label) {
     back = fn;
     var b = document.getElementById('backbtn');
-    if (!fn) { if (b) b.remove(); return; }
+    // Putting Back away has to put the burger back too. The old code
+    // only removed the button, which left the thing it displaced
+    // hidden for the rest of the session — harmless when that was a
+    // decorative logo, not harmless now it is the way into the menu.
+    if (!fn) {
+      if (b) b.remove();
+      var bb = document.getElementById('menubtn');
+      if (bb) bb.hidden = false;
+      return;
+    }
     if (!b) {
       b = el('<button type="button" id="backbtn" class="backbtn" aria-label="Back"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button>');
       b.addEventListener('click', function () { if (back) back(); });
-      document.querySelector('.appbar').insertBefore(b, document.querySelector('.appbar-logo'));
+      document.querySelector('.appbar').insertBefore(b, document.getElementById('menubtn'));
     }
-    var logo = document.querySelector('.appbar-logo');
-    if (logo) logo.hidden = !!fn;
+    var burger = document.getElementById('menubtn');
+    if (burger) burger.hidden = !!fn;
     if (label) b.setAttribute('aria-label', label);
   }
 
@@ -362,7 +371,11 @@
     '<path d="M5 15V5a2 2 0 0 1 2-2h8"></path></svg>';
 
   function copyBank(lines, btn, accountName) {
-    var text = bankText(lines, accountName);
+    copyText(bankText(lines, accountName), btn, 'Copy Bank Details');
+  }
+
+  // One copy button for the whole app: bank details and form links.
+  function copyText(text, btn, restoreLabel) {
     // Only the label changes, so the icon stays put and the button
     // does not resize under the finger mid-tap.
     var label = btn.querySelector('.copylabel');
@@ -371,7 +384,7 @@
       btn.classList.toggle('ok', !!ok);
       if (!ok) showFallback(text);
       setTimeout(function () {
-        if (label) label.textContent = 'Copy Bank Details';
+        if (label) label.textContent = restoreLabel;
         btn.classList.remove('ok');
       }, 3200);
     };
@@ -1177,7 +1190,148 @@
     }
   }
 
-  function renderMore(node, seq) {
+  // ── Forms/Docs ────────────────────────────────────────────
+  // The forms the association actually asks people to fill in, each
+  // with the link to hand on — sending the link is what most of these
+  // are for, so Copy Link sits beside Open rather than behind a menu.
+  var FORM_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true">' +
+    '<path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4"/><path d="M9 12h6M9 16h6"/></svg>';
+
+  function renderForms(node, seq) {
+    var forms = el('<div class="formlist"></div>');
+    var loading = el('<p class="dim">Loading the forms\u2026</p>');
+    node.appendChild(loading);
+    node.appendChild(forms);
+
+    api('forms.getLinks', {}).then(function (list) {
+      if (!current(seq)) return;
+      loading.remove();
+      if (!list || !list.length) {
+        forms.appendChild(el('<p class="dim">No forms are set up yet.</p>'));
+        return;
+      }
+      list.forEach(function (f) {
+        var row = el('<div class="formrow"></div>');
+
+        var open = el('<a class="formopen" target="_blank" rel="noopener noreferrer"></a>');
+        open.href = f.url;
+        open.appendChild(el('<span class="fi">' + FORM_ICON + '</span>'));
+        open.appendChild(el('<span class="ft"></span>'));
+        open.querySelector('.ft').textContent = f.label || f.key;
+
+        var copy = el('<button type="button" class="formcopy">' + COPY_ICON +
+                      '<span class="copylabel">Copy Link</span></button>');
+        copy.addEventListener('click', function () {
+          copyText(f.url, copy, 'Copy Link');
+        });
+
+        row.appendChild(open);
+        row.appendChild(copy);
+        forms.appendChild(row);
+      });
+    }, function (e) {
+      if (!current(seq)) return;
+      loading.className = 'warn';
+      loading.textContent = 'The forms could not be loaded. ' + (e && e.message ? e.message : '');
+    });
+
+    // ── Archive ──
+    node.appendChild(el('<div class="archhead"><span>ARCHIVE</span></div>'));
+    var docs = el('<div class="docwrap"><p class="dim">Looking for the documents folder\u2026</p></div>');
+    node.appendChild(docs);
+
+    api('docs.list', {}).then(function (d) {
+      if (!current(seq)) return;
+      docs.textContent = '';
+      if (!d || d.configured === false) {
+        docs.appendChild(el(
+          '<p class="dim">No documents folder has been set up yet. ' +
+          'Add one in Settings \u2192 Documents in the full app.</p>'
+        ));
+        return;
+      }
+      var items = d.items || [];
+      if (!items.length) {
+        docs.appendChild(el('<p class="dim">The documents folder is empty.</p>'));
+        return;
+      }
+      items.forEach(function (it) {
+        var a = el('<a class="docrow" target="_blank" rel="noopener noreferrer"></a>');
+        a.href = it.url;
+        a.appendChild(el('<span class="di">' +
+          (it.kind === 'folder'
+            ? '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h6l2 2.5h10V19H3z"/></svg>'
+            : '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4"/></svg>') +
+          '</span>'));
+        var t = el('<span class="dt"></span>');
+        t.appendChild(el('<b></b>'));
+        t.querySelector('b').textContent = it.name;
+        var meta = [it.updated, it.size].filter(Boolean).join(' \u00b7 ');
+        if (meta) { var m = el('<i></i>'); m.textContent = meta; t.appendChild(m); }
+        a.appendChild(t);
+        docs.appendChild(a);
+      });
+    }, function (e) {
+      if (!current(seq)) return;
+      docs.textContent = '';
+      docs.appendChild(el('<p class="warn"></p>'));
+      docs.querySelector('.warn').textContent =
+        'The documents could not be loaded. ' + (e && e.message ? e.message : '');
+    });
+  }
+
+  // ── The menu drawer ───────────────────────────────────────
+  // What used to be the More tab. None of it is something you come to
+  // the app to do — it is who you are signed in as, which build you
+  // are on, and the way out. That belongs behind the burger, and the
+  // fifth tab belongs to Forms/Docs, which is something you do come
+  // here for.
+  function openMenu() {
+    var prev = document.activeElement;
+    var scrollY = window.scrollY || document.documentElement.scrollTop || 0;
+    var burger = document.getElementById('menubtn');
+    var seq = newView();   // a drawer render is overtaken like any other
+
+    var wrap = el(
+      '<div class="drawer-wrap">' +
+        '<div class="drawer-back"></div>' +
+        '<aside class="drawer" role="dialog" aria-modal="true" aria-label="Menu">' +
+          '<header class="drawer-head">' +
+            '<img src="icons/icon-512-maskable.png" width="34" height="34" alt="">' +
+            '<div><strong>OXYGEN</strong><span>Confident Daffodils</span></div>' +
+            '<button type="button" class="drawer-x" aria-label="Close the menu">' +
+              '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>' +
+            '</button>' +
+          '</header>' +
+          '<div class="drawer-body"></div>' +
+        '</aside>' +
+      '</div>'
+    );
+
+    function shut() {
+      document.removeEventListener('keydown', onKey);
+      unlockScroll(scrollY);
+      if (wrap.parentNode) wrap.parentNode.removeChild(wrap);
+      if (burger) burger.setAttribute('aria-expanded', 'false');
+      if (prev && prev.focus) {
+        try { prev.focus({ preventScroll: true }); } catch (e) { prev.focus(); }
+      }
+    }
+    function onKey(e) {
+      if (e.key === 'Escape' || e.keyCode === 27) { e.preventDefault(); shut(); }
+    }
+    wrap.querySelector('.drawer-back').addEventListener('click', shut);
+    wrap.querySelector('.drawer-x').addEventListener('click', shut);
+    document.addEventListener('keydown', onKey);
+
+    fillMenu(wrap.querySelector('.drawer-body'), seq, shut);
+    lockScroll(scrollY);
+    document.body.appendChild(wrap);
+    if (burger) burger.setAttribute('aria-expanded', 'true');
+    wrap.querySelector('.drawer-x').focus();
+  }
+
+  function fillMenu(node, seq, shut) {
     var s = loadSession() || {};
     node.appendChild(el(
       '<div class="card"><div class="klabel">ACCOUNT</div>' +
@@ -1248,16 +1402,19 @@
 
     var out = el('<button type="button" class="ghost">Sign out</button>');
     out.addEventListener('click', function () {
+      if (shut) shut();
       api('auth.signOut', {}).catch(function () {}).then(leaveApp);
     });
     node.appendChild(out);
 
     node.appendChild(el(
-      '<div class="state"><p>Lite is view&#8209;only. Payments, imports and settings live in the full app.</p></div>'
+      '<p class="drawer-note">Lite is view&#8209;only. Payments, imports and settings live in the full app.</p>'
     ));
   }
 
   // ── Boot ───────────────────────────────────────────────────
+  document.getElementById('menubtn').addEventListener('click', openMenu);
+
   window.addEventListener('beforeinstallprompt', function (e) {
     e.preventDefault();
     installEvent = e;
