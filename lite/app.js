@@ -34,7 +34,7 @@
   //
   // Raise this, lite/version.json and cdoa/oxygen-code's VERSION file
   // together: they are three copies of one fact.
-  var O2_BUILD = '1.19';
+  var O2_BUILD = '1.20';
 
   // NOTE ON BANK DETAILS
   // They are deliberately NOT in this file. cdoa/oxygen is a PUBLIC
@@ -311,17 +311,30 @@
         });
         c = { units: allUnits.length, occupied: occ, unoccupied: uno, tenanted: null };
       }
-      var tenantedCell = (c.tenanted === null || c.tenanted === undefined)
-        ? '<div class="stat"><b>\u2014</b><span>Tenanted</span></div>'
-        : '<div class="stat"><b>' + c.tenanted + '</b><span>Tenanted</span></div>';
+      // Three figures that add up: every flat is occupied or it is not.
+      // A "Tenanted" count sat beside them counting something else
+      // entirely — rows in the Tenants sheet, stale ones included —
+      // so it neither reconciled with the other three nor answered a
+      // question anyone was asking.
+      // Occupancy is measured against the flats whose status is
+      // actually known. Counting a blank cell as occupied is exactly
+      // the fault that once made this card read 100%.
+      var known = (c.occupied || 0) + (c.unoccupied || 0);
+      var pct = known ? Math.round((c.occupied || 0) / known * 100) + '%' : '\u2014';
+
       node.appendChild(el(
         '<div class="card"><div class="klabel">REGISTER</div><div class="grid2">' +
         '<div class="stat"><b>' + (c.units || 0) + '</b><span>Units</span></div>' +
         '<div class="stat"><b>' + (c.occupied || 0) + '</b><span>Occupied</span></div>' +
         '<div class="stat"><b>' + (c.unoccupied || 0) + '</b><span>Unoccupied</span></div>' +
-        tenantedCell +
+        '<div class="stat"><b>' + pct + '</b><span>Occupancy</span></div>' +
         '</div></div>'
       ));
+      if (c.unknownOcc) {
+        node.appendChild(el('<p class="dim" style="margin:8px 0 0">' + c.unknownOcc +
+          (c.unknownOcc === 1 ? ' flat has' : ' flats have') +
+          ' no occupancy recorded, and are left out of the percentage.</p>'));
+      }
 
       // One footer line, not two. Home already reported how fresh the
       // data was; the build belongs beside it rather than as a second
