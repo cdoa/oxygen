@@ -256,3 +256,18 @@ button { font: inherit; }
   font-size: 10px; line-height: 1.5; color: #5E7B92;
   text-align: center; margin: 14px 0 0; padding: 0 8px;
 }
+
+/* Resident photo on the flat detail, initials when there is none. */
+.phead { display: flex; align-items: center; gap: 13px; margin-top: 10px; }
+.pmeta { flex: 1; min-width: 0; }
+.phead .pname { margin-top: 0; }
+.avatar {
+  flex: none; width: 54px; height: 54px; border-radius: 50%;
+  object-fit: cover; display: block;
+  background: var(--raised); border: 1px solid var(--line);
+}
+.avatar.ini {
+  display: flex; align-items: center; justify-content: center;
+  font-size: 17px; font-weight: 700; color: var(--accent);
+  background: var(--accent-soft); border-color: rgba(34,211,238,.24);
+}

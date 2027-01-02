@@ -34,7 +34,7 @@
   //
   // Raise this, lite/version.json and cdoa/oxygen-code's VERSION file
   // together: they are three copies of one fact.
-  var O2_BUILD = '1.8';
+  var O2_BUILD = '1.9';
 
   // NOTE ON BANK DETAILS
   // They are deliberately NOT in this file. cdoa/oxygen is a PUBLIC
@@ -267,20 +267,36 @@
       }
       node.appendChild(card);
 
-      // Occupancy replaces a payments count that cost an entire sheet
-      // read and thousands of rows on the wire to produce one number.
-      // This one is already in the units we have.
+      // Counts come from the server, against the full records.
+      //
+      // An earlier version worked them out here from the trimmed copy
+      // and got all three wrong. Owners simply repeated Units, one row
+      // per flat. Tenants counted every row in the sheet, including
+      // residents who had moved out. And occupancy used
+      // indexOf('occupied'), which matches "Unoccupied" too, so it read
+      // 100% no matter what. None of those were visible without real
+      // data behind them.
       var allUnits = (d && d.units) || [];
-      var occupied = allUnits.filter(function (u) {
-        return String(u.occ || '').toLowerCase().indexOf('occupied') > -1;
-      }).length;
-      var pct = allUnits.length ? Math.round((occupied / allUnits.length) * 100) : 0;
+      var c = (d && d.counts) || null;
+      if (!c) {
+        // Older server (the dashboard.data fallback): derive what can
+        // be derived honestly, and leave out what cannot.
+        var occ = 0, uno = 0;
+        allUnits.forEach(function (u) {
+          if (String(u.occ) === 'Unoccupied') uno++;
+          else if (String(u.occ) === 'Occupied') occ++;
+        });
+        c = { units: allUnits.length, occupied: occ, unoccupied: uno, tenanted: null };
+      }
+      var tenantedCell = (c.tenanted === null || c.tenanted === undefined)
+        ? '<div class="stat"><b>\u2014</b><span>Tenanted</span></div>'
+        : '<div class="stat"><b>' + c.tenanted + '</b><span>Tenanted</span></div>';
       node.appendChild(el(
         '<div class="card"><div class="klabel">REGISTER</div><div class="grid2">' +
-        '<div class="stat"><b>' + allUnits.length + '</b><span>Units</span></div>' +
-        '<div class="stat"><b>' + ((d && d.owners && d.owners.length) || 0) + '</b><span>Owners</span></div>' +
-        '<div class="stat"><b>' + ((d && d.tenants && d.tenants.length) || 0) + '</b><span>Tenants</span></div>' +
-        '<div class="stat"><b>' + pct + '%</b><span>Occupied</span></div>' +
+        '<div class="stat"><b>' + (c.units || 0) + '</b><span>Units</span></div>' +
+        '<div class="stat"><b>' + (c.occupied || 0) + '</b><span>Occupied</span></div>' +
+        '<div class="stat"><b>' + (c.unoccupied || 0) + '</b><span>Unoccupied</span></div>' +
+        tenantedCell +
         '</div></div>'
       ));
 
@@ -635,10 +651,48 @@
     }).catch(function (err) { failed(node, err); });
   }
 
+  // A Drive share link is not an image URL. Same transform the desktop
+  // uses in UnitProfile.html, so both show the same picture; the file
+  // itself is made link-viewable server-side by _ensurePhotoSharing
+  // when units.profile is read, which is why it loads without the
+  // viewer being signed in to Google.
+  function photoUrl(link) {
+    if (!link) return '';
+    var m = String(link).match(/[-\w]{25,}/);
+    if (m && String(link).indexOf('drive.google') > -1) {
+      return 'https://drive.google.com/thumbnail?id=' + m[0] + '&sz=w400';
+    }
+    return link;
+  }
+
+  function initials(name) {
+    var parts = String(name || '').replace(/^(Mr|Mrs|Ms|Dr)\.?\s+/i, '').trim().split(/[\s/]+/);
+    var a = (parts[0] || '').charAt(0), b = (parts[1] || '').charAt(0);
+    return (a + b).toUpperCase() || '?';
+  }
+
   function personCard(kind, p) {
     var c = el('<div class="card"><div class="klabel">' + esc(kind) + '</div></div>');
-    c.appendChild(el('<div class="pname">' + esc(p.name || '\u2014') + '</div>'));
-    if (p.exec_member_title) c.appendChild(el('<div class="dim">' + esc(p.exec_member_title) + '</div>'));
+    var head = el('<div class="phead"></div>');
+    var url = photoUrl(p.profile_picture);
+    var ini = function () { return el('<div class="avatar ini">' + esc(initials(p.name)) + '</div>'); };
+    if (url) {
+      // referrerpolicy matters: Drive refuses the thumbnail for some
+      // referrers. A photo that will not load falls back to initials
+      // rather than leaving a broken frame on the card.
+      var img = el('<img class="avatar" alt="" loading="lazy" referrerpolicy="no-referrer" src="' + esc(url) + '">');
+      img.addEventListener('error', function () {
+        if (img.parentNode) img.parentNode.replaceChild(ini(), img);
+      });
+      head.appendChild(img);
+    } else {
+      head.appendChild(ini());
+    }
+    var meta = el('<div class="pmeta"></div>');
+    meta.appendChild(el('<div class="pname">' + esc(p.name || '\u2014') + '</div>'));
+    if (p.exec_member_title) meta.appendChild(el('<div class="dim">' + esc(p.exec_member_title) + '</div>'));
+    head.appendChild(meta);
+    c.appendChild(head);
     var acts = el('<div class="acts"></div>');
     var tel = telHref(p.phone);
     if (tel) acts.appendChild(el('<a class="act primary-act" href="tel:' + esc(tel) + '">Call</a>'));
