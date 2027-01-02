@@ -68,10 +68,6 @@ button { font: inherit; }
 .appbar-text { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .appbar-text strong { font-size: 18px; font-weight: 700; letter-spacing: -.2px; }
 .appbar-text span { font-size: 11px; color: var(--muted); margin-top: 1px; }
-.badge {
-  flex: none; font-size: 10px; font-weight: 600; color: var(--accent);
-  border: 1px solid rgba(34,211,238,.35); border-radius: 999px; padding: 4px 9px;
-}
 #view { flex: 1; padding: 16px 18px calc(18px + var(--safe-b)); }
 
 .card { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 16px; }
@@ -271,3 +267,41 @@ button { font: inherit; }
   font-size: 17px; font-weight: 700; color: var(--accent);
   background: var(--accent-soft); border-color: rgba(34,211,238,.24);
 }
+
+/* Photo viewer. */
+.avatar-btn { padding: 0; border: 0; background: none; cursor: zoom-in; flex: none; line-height: 0; border-radius: 50%; }
+.lightbox {
+  position: fixed; inset: 0; z-index: 50;
+  display: flex; align-items: center; justify-content: center;
+  padding: 24px; background: rgba(2,8,14,.93);
+}
+.lb-img {
+  max-width: 100%; max-height: 100%;
+  border-radius: 12px; object-fit: contain; display: block;
+}
+.lb-fail { color: var(--muted); font-size: 13px; text-align: center; }
+.lb-close {
+  position: absolute; top: calc(12px + var(--safe-t)); right: 12px;
+  width: 44px; height: 44px; padding: 0; cursor: pointer;
+  display: flex; align-items: center; justify-content: center;
+  background: rgba(11,30,49,.92); border: 1px solid var(--line); border-radius: 50%;
+}
+.lb-close svg { width: 20px; height: 20px; fill: none; stroke: var(--text); stroke-width: 2; stroke-linecap: round; }
+
+/* Payment history, grouped by year. */
+.yr {
+  display: flex; align-items: center; gap: 9px; width: 100%; cursor: pointer;
+  padding: 11px 0; min-height: 44px; background: none; border: 0; color: inherit;
+  border-top: 1px solid var(--line-soft); text-align: left;
+}
+.yr:first-of-type { border-top: 0; }
+.yrchev {
+  flex: none; width: 15px; height: 15px; fill: none; stroke: #5E7B92;
+  stroke-width: 2.2; stroke-linecap: round; transition: transform .18s ease;
+}
+.yrchev.open { transform: rotate(90deg); }
+.yrname { font-size: 14px; font-weight: 700; }
+.yrcount { flex: 1; font-size: 11px; color: var(--muted); }
+.yr b { font-size: 13.5px; font-weight: 700; }
+.yrbody { padding: 2px 0 10px 24px; }
+@media (prefers-reduced-motion: reduce) { .yrchev { transition: none; } }

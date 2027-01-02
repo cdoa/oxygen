@@ -34,7 +34,7 @@
   //
   // Raise this, lite/version.json and cdoa/oxygen-code's VERSION file
   // together: they are three copies of one fact.
-  var O2_BUILD = '1.9';
+  var O2_BUILD = '1.10';
 
   // NOTE ON BANK DETAILS
   // They are deliberately NOT in this file. cdoa/oxygen is a PUBLIC
@@ -629,17 +629,67 @@
       }
 
       if (history.length) {
+        // Every year, not the last twelve months. The route already
+        // returns the whole history; Lite was slicing it to 12 and
+        // hiding everything before that, which on a flat going back to
+        // 2023 meant most of the record was simply absent.
+        //
+        // Grouped by year and collapsed, because a flat route to 2023
+        // is sixty-odd rows and nobody scrolls that to find one. The
+        // newest year opens by default; the rest are one tap, and each
+        // header carries its own total so the years can be compared
+        // without opening any of them.
         var hc = el('<div class="card"><div class="klabel">PAYMENTS RECEIVED</div></div>');
-        var suspect = 0;
-        history.slice(0, 12).forEach(function (m) {
-          var bad = monthLooksWrong(m.month, activeYear);
-          if (bad) suspect++;
-          hc.appendChild(el(
-            '<div class="row' + (bad ? ' flagrow' : '') + '"><span>' +
-            (bad ? '\u26A0 ' : '') + esc(monthName(m.month)) + '</span><span>' +
-            esc(rupees(m.totalVerified) || '\u2014') + '</span></div>'
-          ));
+        var byYear = {}, suspect = 0;
+        history.forEach(function (m) {
+          var y = String(m.month || '').split('-')[0] || '\u2014';
+          if (!byYear[y]) byYear[y] = { months: [], total: 0 };
+          byYear[y].months.push(m);
+          byYear[y].total += Number(m.totalVerified) || 0;
+          if (monthLooksWrong(m.month, activeYear)) suspect++;
         });
+        var years = Object.keys(byYear).sort().reverse();
+
+        // Open the year OXYGEN is working in, not simply the newest.
+        // A single mistyped row dated 2029 sorts to the top, and
+        // opening that would hide the year the reader actually came
+        // for behind a row that should not exist.
+        var openYear = (activeYear && byYear[String(activeYear)])
+          ? String(activeYear) : years[0];
+
+        years.forEach(function (y) {
+          var g = byYear[y];
+          var open = y === openYear;
+          var body = el('<div class="yrbody"></div>');
+          g.months.forEach(function (m) {
+            var bad = monthLooksWrong(m.month, activeYear);
+            body.appendChild(el(
+              '<div class="row' + (bad ? ' flagrow' : '') + '"><span>' +
+              (bad ? '\u26A0 ' : '') + esc(monthName(m.month)) + '</span><span>' +
+              esc(rupees(m.totalVerified) || '\u2014') + '</span></div>'
+            ));
+          });
+          if (!open) body.hidden = true;
+
+          var head = el(
+            '<button type="button" class="yr" aria-expanded="' + (open ? 'true' : 'false') + '">' +
+              '<svg class="yrchev' + (open ? ' open' : '') + '" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg>' +
+              '<span class="yrname">' + esc(y) + '</span>' +
+              '<span class="yrcount">' + g.months.length +
+                (g.months.length === 1 ? ' month' : ' months') + '</span>' +
+              '<b>' + esc(rupees(g.total) || '\u20B90') + '</b>' +
+            '</button>'
+          );
+          head.addEventListener('click', function () {
+            var nowOpen = body.hidden;
+            body.hidden = !nowOpen;
+            head.setAttribute('aria-expanded', nowOpen ? 'true' : 'false');
+            head.querySelector('.yrchev').classList.toggle('open', nowOpen);
+          });
+          hc.appendChild(head);
+          hc.appendChild(body);
+        });
+
         if (suspect) {
           hc.appendChild(el('<p class="warn">' + suspect +
             (suspect === 1 ? ' date looks wrong' : ' dates look wrong') +
@@ -656,13 +706,56 @@
   // itself is made link-viewable server-side by _ensurePhotoSharing
   // when units.profile is read, which is why it loads without the
   // viewer being signed in to Google.
-  function photoUrl(link) {
+  function photoUrl(link, size) {
     if (!link) return '';
     var m = String(link).match(/[-\w]{25,}/);
     if (m && String(link).indexOf('drive.google') > -1) {
-      return 'https://drive.google.com/thumbnail?id=' + m[0] + '&sz=w400';
+      return 'https://drive.google.com/thumbnail?id=' + m[0] + '&sz=w' + (size || 400);
     }
     return link;
+  }
+
+  // ── Photo viewer ───────────────────────────────────────────
+  // Closes three ways, because people reach for different ones: the
+  // button, the backdrop, and Escape. The button exists so the way out
+  // is visible — tapping outside is discoverable only if you already
+  // expect it.
+  //
+  // Focus moves to the close button and returns to the photo
+  // afterwards, so the keyboard does not lose its place, and the page
+  // behind is frozen so it cannot scroll under the overlay.
+  function openPhoto(url, who) {
+    var prev = document.activeElement;
+    var scrollY = window.scrollY;
+    var box = el(
+      '<div class="lightbox" role="dialog" aria-modal="true" aria-label="Photo of ' + esc(who || 'resident') + '">' +
+        '<button type="button" class="lb-close" aria-label="Close photo">' +
+          '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>' +
+        '</button>' +
+        '<img class="lb-img" alt="' + esc(who || '') + '" referrerpolicy="no-referrer" src="' + esc(url) + '">' +
+      '</div>'
+    );
+    function shut() {
+      document.removeEventListener('keydown', onKey);
+      document.body.style.overflow = '';
+      if (box.parentNode) box.parentNode.removeChild(box);
+      if (prev && prev.focus) prev.focus();
+      window.scrollTo(0, scrollY);
+    }
+    function onKey(e) {
+      if (e.key === 'Escape' || e.keyCode === 27) { e.preventDefault(); shut(); }
+    }
+    // Only the backdrop closes, not the photo itself — otherwise
+    // tapping the thing you came to look at dismisses it.
+    box.addEventListener('click', function (e) { if (e.target === box) shut(); });
+    box.querySelector('.lb-close').addEventListener('click', shut);
+    box.querySelector('.lb-img').addEventListener('error', function () {
+      box.querySelector('.lb-img').replaceWith(el('<p class="lb-fail">That photo could not be loaded.</p>'));
+    });
+    document.addEventListener('keydown', onKey);
+    document.body.style.overflow = 'hidden';
+    document.body.appendChild(box);
+    box.querySelector('.lb-close').focus();
   }
 
   function initials(name) {
@@ -677,14 +770,23 @@
     var url = photoUrl(p.profile_picture);
     var ini = function () { return el('<div class="avatar ini">' + esc(initials(p.name)) + '</div>'); };
     if (url) {
+      // A real button, not an image with a click handler: it is
+      // focusable, reachable by keyboard and announced as a control.
+      var btn = el('<button type="button" class="avatar-btn" aria-label="View photo of ' +
+                   esc(p.name || 'resident') + '"></button>');
       // referrerpolicy matters: Drive refuses the thumbnail for some
       // referrers. A photo that will not load falls back to initials
-      // rather than leaving a broken frame on the card.
+      // rather than leaving a broken frame on the card — and the
+      // button goes with it, since there is nothing to open.
       var img = el('<img class="avatar" alt="" loading="lazy" referrerpolicy="no-referrer" src="' + esc(url) + '">');
       img.addEventListener('error', function () {
-        if (img.parentNode) img.parentNode.replaceChild(ini(), img);
+        if (btn.parentNode) btn.parentNode.replaceChild(ini(), btn);
       });
-      head.appendChild(img);
+      btn.appendChild(img);
+      btn.addEventListener('click', function () {
+        openPhoto(photoUrl(p.profile_picture, 1200), p.name);
+      });
+      head.appendChild(btn);
     } else {
       head.appendChild(ini());
     }
