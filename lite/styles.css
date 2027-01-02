@@ -305,3 +305,10 @@ button { font: inherit; }
 .yr b { font-size: 13.5px; font-weight: 700; }
 .yrbody { padding: 2px 0 10px 24px; }
 @media (prefers-reduced-motion: reduce) { .yrchev { transition: none; } }
+
+/* Year state: a tick as well as a colour, never colour alone. */
+.tag { flex: 1; font-size: 11px; color: var(--muted); }
+.tag.ok  { color: #6EE7B7; font-weight: 600; }
+.tag.due { color: var(--warn); font-weight: 600; }
+.row.missing span:last-child { color: var(--warn); }
+.row.missing span:first-child { color: #8FA7BA; }

@@ -34,7 +34,7 @@
   //
   // Raise this, lite/version.json and cdoa/oxygen-code's VERSION file
   // together: they are three copies of one fact.
-  var O2_BUILD = '1.10';
+  var O2_BUILD = '1.11';
 
   // NOTE ON BANK DETAILS
   // They are deliberately NOT in this file. cdoa/oxygen is a PUBLIC
@@ -642,41 +642,81 @@
         var hc = el('<div class="card"><div class="klabel">PAYMENTS RECEIVED</div></div>');
         var byYear = {}, suspect = 0;
         history.forEach(function (m) {
-          var y = String(m.month || '').split('-')[0] || '\u2014';
-          if (!byYear[y]) byYear[y] = { months: [], total: 0 };
-          byYear[y].months.push(m);
+          var bits = String(m.month || '').split('-');
+          var y = bits[0] || '\u2014';
+          if (!byYear[y]) byYear[y] = { months: {}, total: 0, rows: 0 };
+          byYear[y].months[Number(bits[1])] = m;
           byYear[y].total += Number(m.totalVerified) || 0;
+          byYear[y].rows++;
           if (monthLooksWrong(m.month, activeYear)) suspect++;
         });
         var years = Object.keys(byYear).sort().reverse();
 
-        // Open the year OXYGEN is working in, not simply the newest.
-        // A single mistyped row dated 2029 sorts to the top, and
-        // opening that would hide the year the reader actually came
-        // for behind a row that should not exist.
         var openYear = (activeYear && byYear[String(activeYear)])
           ? String(activeYear) : years[0];
 
+        // How many months a year can owe. A year that has finished
+        // owes twelve; the year in progress owes only the months that
+        // have happened, so January does not read as eleven missing
+        // payments. A year in the future owes nothing, which is how a
+        // mistyped 2029 row avoids being called eleven months late.
+        var nowD = new Date(), nowY = nowD.getFullYear(), nowM = nowD.getMonth() + 1;
+        function monthsDue(y) {
+          y = Number(y);
+          if (!y) return 0;
+          if (y < nowY) return 12;
+          if (y === nowY) return nowM;
+          return 0;
+        }
+
         years.forEach(function (y) {
           var g = byYear[y];
-          var open = y === openYear;
+          var due = monthsDue(y);
+          var paid = 0, i;
+          for (i = 1; i <= due; i++) {
+            if (g.months[i] && Number(g.months[i].totalVerified) > 0) paid++;
+          }
+          var complete = due > 0 && paid === due;
+
+          // A tick as well as the colour, so the state survives a
+          // colour-blind reader and a sunlit screen.
+          var tag = complete
+            ? '<span class="tag ok">\u2713 All paid</span>'
+            : (due > 0
+                ? '<span class="tag due">' + paid + ' of ' + due + ' paid</span>'
+                : '<span class="tag">' + g.rows + (g.rows === 1 ? ' month' : ' months') + '</span>');
+
+          // A settled year needs no opening; an incomplete one is the
+          // reason you came, so it starts open.
+          var open = complete ? false : (y === openYear || (due > 0 && paid < due));
+
           var body = el('<div class="yrbody"></div>');
-          g.months.forEach(function (m) {
-            var bad = monthLooksWrong(m.month, activeYear);
-            body.appendChild(el(
-              '<div class="row' + (bad ? ' flagrow' : '') + '"><span>' +
-              (bad ? '\u26A0 ' : '') + esc(monthName(m.month)) + '</span><span>' +
-              esc(rupees(m.totalVerified) || '\u2014') + '</span></div>'
-            ));
-          });
+          var last = Math.max(due, 0);
+          for (i = 12; i >= 1; i--) {
+            var rec = g.months[i];
+            if (!rec && i > last) continue;          // not due, nothing recorded
+            var key = y + '-' + (i < 10 ? '0' + i : i);
+            var bad = monthLooksWrong(key, activeYear);
+            if (rec && Number(rec.totalVerified) > 0) {
+              body.appendChild(el(
+                '<div class="row' + (bad ? ' flagrow' : '') + '"><span>' +
+                (bad ? '\u26A0 ' : '') + esc(MONTHS[i - 1]) + '</span><span>' +
+                esc(rupees(rec.totalVerified)) + '</span></div>'
+              ));
+            } else {
+              body.appendChild(el(
+                '<div class="row missing"><span>' + esc(MONTHS[i - 1]) +
+                '</span><span>not received</span></div>'
+              ));
+            }
+          }
           if (!open) body.hidden = true;
 
           var head = el(
             '<button type="button" class="yr" aria-expanded="' + (open ? 'true' : 'false') + '">' +
               '<svg class="yrchev' + (open ? ' open' : '') + '" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg>' +
               '<span class="yrname">' + esc(y) + '</span>' +
-              '<span class="yrcount">' + g.months.length +
-                (g.months.length === 1 ? ' month' : ' months') + '</span>' +
+              tag +
               '<b>' + esc(rupees(g.total) || '\u20B90') + '</b>' +
             '</button>'
           );
