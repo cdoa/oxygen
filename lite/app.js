@@ -751,15 +751,30 @@
             if (!due && !g.rows) return;   // nothing owed, nothing paid
             any = true;
 
+            // Months covered anywhere in the year, not just the ones
+            // that have come due — a flat that paid the whole of this
+            // year up front has covered twelve, and saying "1 of 1 so
+            // far" would hide eleven of them.
+            var inYear = 0;
+            for (i = 1; i <= 12; i++) if (g.months[i] > 0) inYear++;
+
             var tag;
             if (st.kind === 'past') {
-              tag = paid === 12
+              tag = inYear === 12
                 ? '<span class="tag ok">\u2713 All paid</span>'
-                : '<span class="tag due">' + paid + ' of 12 paid</span>';
+                : '<span class="tag due">' + inYear + ' of 12 paid</span>';
             } else if (st.kind === 'current') {
-              // "so far" is the whole point: this year is not over.
-              tag = '<span class="tag' + (paid === due ? '' : ' due') + '">' +
-                    paid + ' of ' + due + ' so far</span>';
+              if (paid < due) {
+                // Behind: say by how much against what has come due.
+                tag = '<span class="tag due">' + paid + ' of ' + due + ' so far</span>';
+              } else if (inYear === 12) {
+                // The whole year is covered, in advance. That IS settled.
+                tag = '<span class="tag ok">\u2713 All 12 paid</span>';
+              } else {
+                // Square on what is owed, with some of the year to come.
+                tag = '<span class="tag ok">\u2713 Up to date \u00b7 ' +
+                      inYear + ' of 12</span>';
+              }
             } else if (st.kind === 'future') {
               // Paying ahead is normal here: the bank pipeline walks a
               // lump sum forward past months that are already paid, so
