@@ -25,10 +25,15 @@
 
   var STORE = 'oxygen_lite_session';
 
-  // This client's build. version.json on the server carries the same
-  // string; when they differ, this phone is running a cached copy and
-  // the More tab says so. Raise BOTH together on every change to lite/.
-  var LITE_BUILD = '2027-01-02.2';
+  // ONE release number for the whole system — the same number the
+  // desktop app shows, from the VERSION file in cdoa/oxygen-code.
+  // Lite used to carry a build stamp of its own, which put two numbers
+  // on screen and left the reader to work out what their difference
+  // meant. There is one number now; where something is out of step the
+  // More tab says so in words instead.
+  //
+  // Raise this, lite/version.json and that VERSION file together.
+  var LITE_VERSION = '1.8';
 
   // NOTE ON BANK DETAILS
   // They are deliberately NOT in this file. cdoa/oxygen is a PUBLIC
@@ -853,54 +858,52 @@
     ));
 
     var vc = el('<div class="card"><div class="klabel">VERSION</div></div>');
-    vc.appendChild(el('<div class="row"><span>Lite build</span><b>' + esc(LITE_BUILD) + '</b></div>'));
-    var vserver = el('<div class="row"><span>OXYGEN server</span><b>checking\u2026</b></div>');
-    vc.appendChild(vserver);
-    var vstate = el('<p class="dim">Checking for a newer Lite\u2026</p>');
+    vc.appendChild(el('<div class="big">' + esc(LITE_VERSION) + '</div>'));
+    var vbuilt = el('<p class="dim">Checking\u2026</p>');
+    var vstate = el('<p class="dim"></p>');
+    vc.appendChild(vbuilt);
     vc.appendChild(vstate);
     node.appendChild(vc);
 
-    // The server's build, stamped into Version.gs by the deploy workflow.
-    api('help.getVersionInfo', {}).then(function (v) {
-      vserver.querySelector('b').textContent = (v && v.version ? 'v' + v.version : 'unknown') +
-        (v && v.build && v.build !== 'unknown' ? ' \u00b7 ' + v.build : '');
-      if (v && v.built_at) vc.insertBefore(el('<div class="row"><span>Server built</span><b>' +
-        esc(v.built_at) + '</b></div>'), vstate);
-    }).catch(function () {
-      vserver.querySelector('b').textContent = 'unavailable';
-    });
+    // Two things can be out of step and one number cannot show both,
+    // so the number is what Lite is running and any discrepancy is
+    // described underneath:
+    //   this phone behind the site   -> a cached copy, offer to refresh
+    //   the site ahead of the server -> published here, not yet there
+    Promise.all([
+      fetch('version.json?t=' + Date.now(), { cache: 'no-store' })
+        .then(function (r) { return r.json(); }).catch(function () { return null; }),
+      api('help.getVersionInfo', {}).catch(function () { return null; })
+    ]).then(function (r) {
+      var served = r[0] && r[0].version;
+      var server = r[1] && r[1].version;
+      vbuilt.textContent = (r[1] && r[1].built_at) ? 'Built ' + r[1].built_at : 'Build date unavailable';
 
-    // Is this phone running the build the site is serving? version.json
-    // bypasses the service worker, so a cached copy cannot mask a new one.
-    fetch('version.json?t=' + Date.now(), { cache: 'no-store' })
-      .then(function (r) { return r.json(); })
-      .then(function (j) {
-        var served = j && j.build;
-        if (!served) throw new Error('no build');
-        if (served === LITE_BUILD) {
-          vstate.textContent = 'Lite is up to date.';
-          return;
-        }
-        vstate.innerHTML = '';
-        vstate.appendChild(el('<span class="warn-inline">A newer Lite is available (' +
-          esc(served) + '). This phone is running a cached copy.</span>'));
+      if (served && served !== LITE_VERSION) {
+        vstate.className = 'warn';
+        vstate.textContent = 'This phone is running a saved copy. Version ' + served + ' is available.';
         var up = el('<button type="button" class="ghost">Update now</button>');
         up.addEventListener('click', function () {
-          up.disabled = true;
-          up.textContent = 'Updating\u2026';
+          up.disabled = true; up.textContent = 'Updating\u2026';
           var done = function () { location.reload(); };
           if (!window.caches) return done();
           caches.keys()
             .then(function (ks) { return Promise.all(ks.map(function (k) { return caches.delete(k); })); })
-            .then(function () {
-              return navigator.serviceWorker && navigator.serviceWorker.getRegistration();
-            })
+            .then(function () { return navigator.serviceWorker && navigator.serviceWorker.getRegistration(); })
             .then(function (reg) { return reg ? reg.unregister() : null; })
             .then(done, done);
         });
         vc.appendChild(up);
-      })
-      .catch(function () { vstate.textContent = 'Could not check for updates.'; });
+        return;
+      }
+      if (server && server !== LITE_VERSION) {
+        vstate.className = 'warn';
+        vstate.textContent = 'OXYGEN itself is still on ' + server + '. The publish is pending, so the newest fixes are not live yet.';
+        return;
+      }
+      vstate.className = 'dim';
+      vstate.textContent = server ? 'Up to date, and matching OXYGEN.' : 'Up to date.';
+    });
 
     if (installEvent) {
       var add = el('<button type="button" class="ghost">Add to Home Screen</button>');
@@ -911,9 +914,6 @@
       });
       node.appendChild(add);
     }
-
-    var full = el('<a class="ghost" style="display:flex;align-items:center;justify-content:center;text-decoration:none" href="' + esc(EXEC) + '" target="_blank" rel="noopener">Open the full OXYGEN app</a>');
-    node.appendChild(full);
 
     var out = el('<button type="button" class="ghost">Sign out</button>');
     out.addEventListener('click', function () {

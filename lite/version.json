@@ -1,4 +1,4 @@
 {
-  "build": "2027-01-02.2",
-  "note": "Written by hand with every change to lite/. app.js carries the same string in LITE_BUILD; if the two disagree, the phone is running a cached copy."
+  "version": "1.8",
+  "note": "The one release number for OXYGEN and OXYGEN Lite. app.js carries the same string in LITE_VERSION, and cdoa/oxygen-code's VERSION file carries it too. Raise all three together."
 }
