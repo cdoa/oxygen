@@ -411,3 +411,21 @@ button { font: inherit; }
 .docrow .dt { min-width: 0; display: flex; flex-direction: column; }
 .docrow .dt b { font-size: 13.5px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .docrow .dt i { font-size: 11px; font-style: normal; color: var(--muted); margin-top: 2px; }
+
+/* ── Payment categories, and the advance-payment tag ───────────── */
+.tag.adv { color: #93C5FD; font-weight: 600; }
+
+.catsum {
+  display: grid; grid-template-columns: repeat(3, minmax(0,1fr));
+  gap: 8px; margin: 13px 0 14px;
+}
+.cat {
+  background: rgba(147,174,196,.06); border: 1px solid var(--line);
+  border-radius: 10px; padding: 9px 8px; text-align: center; min-width: 0;
+}
+.cat b {
+  display: block; font-size: 14px; font-weight: 700; line-height: 1.15;
+  font-variant-numeric: tabular-nums;
+  overflow: hidden; text-overflow: ellipsis;
+}
+.cat span { display: block; font-size: 10px; color: var(--muted); margin-top: 3px; }

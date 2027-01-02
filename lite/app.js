@@ -34,7 +34,7 @@
   //
   // Raise this, lite/version.json and cdoa/oxygen-code's VERSION file
   // together: they are three copies of one fact.
-  var O2_BUILD = '1.15';
+  var O2_BUILD = '1.16';
 
   // NOTE ON BANK DETAILS
   // They are deliberately NOT in this file. cdoa/oxygen is a PUBLIC
@@ -686,23 +686,45 @@
         }
 
         var hc = el('<div class="card"><div class="klabel">PAYMENTS RECEIVED</div></div>');
+
+        // All three categories at once. The chips below choose whose
+        // year-by-year breakdown you are reading, but the split itself
+        // should not need a tap to see.
+        var sums = el('<div class="catsum"></div>');
+        TYPES.forEach(function (t) {
+          var tot = 0;
+          history.forEach(function (m) { tot += verifiedFor(m, t); });
+          var cell = el('<div class="cat"><b></b><span></span></div>');
+          cell.querySelector('b').textContent = rupees(tot) || '\u20B90';
+          cell.querySelector('span').textContent = (t === 'Waste Management' ? 'Waste' : t);
+          sums.appendChild(cell);
+        });
+        hc.appendChild(sums);
+
         var tabs = el('<div class="chips tight"></div>');
         var yearsBox = el('<div></div>');
         hc.appendChild(tabs);
         hc.appendChild(yearsBox);
 
         var nowD = new Date(), nowY = nowD.getFullYear(), nowM = nowD.getMonth() + 1;
-        function monthsDue(y) {
+
+        // A year is only "all paid" once it is OVER. On 2 January the
+        // year in progress owes one month, and covering that one month
+        // is not the same as settling the year — reporting it as "All
+        // paid" told people a flat owed nothing for eleven months that
+        // had not been billed yet. The year in progress says how far
+        // along it is and never claims to be finished.
+        function yearState(y) {
           y = Number(y);
-          if (!y) return 0;
-          if (y < nowY) return 12;
-          if (y === nowY) return nowM;
-          return 0;
+          if (!y)        return { kind: 'unknown', due: 0 };
+          if (y < nowY)  return { kind: 'past',    due: 12 };
+          if (y === nowY) return { kind: 'current', due: nowM };
+          return { kind: 'future', due: 0 };
         }
 
         var suspect = 0;
         history.forEach(function (m) {
-          if (monthLooksWrong(m.month, activeYear)) suspect++;
+          if (monthLooksWrong(m.month)) suspect++;
         });
 
         function drawYears(type) {
@@ -722,18 +744,32 @@
 
           years.forEach(function (y) {
             var g = byYear[y];
-            var due = monthsDue(y);
+            var st = yearState(y);
+            var due = st.due;
             var paid = 0, i;
             for (i = 1; i <= due; i++) if (g.months[i] > 0) paid++;
             if (!due && !g.rows) return;   // nothing owed, nothing paid
             any = true;
-            var complete = due > 0 && paid === due;
 
-            var tag = complete
-              ? '<span class="tag ok">\u2713 All paid</span>'
-              : (due > 0
-                  ? '<span class="tag due">' + paid + ' of ' + due + ' paid</span>'
-                  : '<span class="tag">' + g.rows + (g.rows === 1 ? ' month' : ' months') + '</span>');
+            var tag;
+            if (st.kind === 'past') {
+              tag = paid === 12
+                ? '<span class="tag ok">\u2713 All paid</span>'
+                : '<span class="tag due">' + paid + ' of 12 paid</span>';
+            } else if (st.kind === 'current') {
+              // "so far" is the whole point: this year is not over.
+              tag = '<span class="tag' + (paid === due ? '' : ' due') + '">' +
+                    paid + ' of ' + due + ' so far</span>';
+            } else if (st.kind === 'future') {
+              // Paying ahead is normal here: the bank pipeline walks a
+              // lump sum forward past months that are already paid, so
+              // months land in future years by design.
+              tag = '<span class="tag adv">' + g.rows +
+                    (g.rows === 1 ? ' month' : ' months') + ' in advance</span>';
+            } else {
+              tag = '<span class="tag">' + g.rows +
+                    (g.rows === 1 ? ' month' : ' months') + '</span>';
+            }
 
             var body = el('<div class="yrbody"></div>');
             var last = Math.max(due, 0);
@@ -741,7 +777,7 @@
               var amt = g.months[i];
               if (!(amt > 0) && i > last) continue;
               var key = y + '-' + (i < 10 ? '0' + i : i);
-              var bad = monthLooksWrong(key, activeYear);
+              var bad = monthLooksWrong(key);
               if (amt > 0) {
                 body.appendChild(el(
                   '<div class="row' + (bad ? ' flagrow' : '') + '"><span>' +
@@ -780,9 +816,9 @@
           }
           if (suspect) {
             yearsBox.appendChild(el('<p class="warn">' + suspect +
-              (suspect === 1 ? ' date looks wrong' : ' dates look wrong') +
-              '. Lite shows what is stored \u2014 check the Payments sheet for ' +
-              esc(unitId) + '.</p>'));
+              (suspect === 1 ? ' month is' : ' months are') +
+              ' dated far outside any plausible range. Lite shows what is ' +
+              'stored \u2014 check the Payments sheet for ' + esc(unitId) + '.</p>'));
           }
         }
 
@@ -973,10 +1009,17 @@
   // year-filtered views elsewhere skip it entirely and it can sit
   // unnoticed for a long time. Next year is legitimate, so the line is
   // drawn one year past the year OXYGEN is working in.
-  function monthLooksWrong(monthKey, activeYear) {
+  // A month in the future is NOT a wrong date. The bank pipeline
+  // allocates a lump sum forward past months that are already paid —
+  // up to 48 months of walking, plus up to 24 months covered in one
+  // go — so a payment booked three or four years out is the system
+  // working as designed, not a typo. Only flag what that mechanism
+  // could not have produced.
+  function monthLooksWrong(monthKey) {
     var y = Number(String(monthKey || '').split('-')[0]);
-    if (!y || !activeYear) return false;
-    return y > Number(activeYear) + 1 || y < Number(activeYear) - 12;
+    if (!y) return false;
+    var nowY = new Date().getFullYear();
+    return y > nowY + 6 || y < nowY - 25;
   }
 
   var MONTHS = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
