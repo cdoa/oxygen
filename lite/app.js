@@ -34,7 +34,7 @@
   //
   // Raise this, lite/version.json and cdoa/oxygen-code's VERSION file
   // together: they are three copies of one fact.
-  var O2_BUILD = '1.11';
+  var O2_BUILD = '1.12';
 
   // NOTE ON BANK DETAILS
   // They are deliberately NOT in this file. cdoa/oxygen is a PUBLIC
@@ -830,17 +830,37 @@
     } else {
       head.appendChild(ini());
     }
+    // Name, role and number together under the photo; Call and Email
+    // as two small round buttons at the edge.
+    //
+    // They were full-width bars stacked beneath, which made the two
+    // secondary actions the largest thing on a card about a person.
+    // They are still 44px across — the smallest a finger should have
+    // to find — but they no longer outweigh the face and the name.
     var meta = el('<div class="pmeta"></div>');
     meta.appendChild(el('<div class="pname">' + esc(p.name || '\u2014') + '</div>'));
-    if (p.exec_member_title) meta.appendChild(el('<div class="dim">' + esc(p.exec_member_title) + '</div>'));
+    if (p.exec_member_title) meta.appendChild(el('<div class="prole">' + esc(p.exec_member_title) + '</div>'));
+    if (p.phone) meta.appendChild(el('<div class="pphone">' + esc(telText(p.phone)) + '</div>'));
     head.appendChild(meta);
-    c.appendChild(head);
-    var acts = el('<div class="acts"></div>');
+
     var tel = telHref(p.phone);
-    if (tel) acts.appendChild(el('<a class="act primary-act" href="tel:' + esc(tel) + '">Call</a>'));
-    if (p.email) acts.appendChild(el('<a class="act" href="mailto:' + esc(p.email) + '">Email</a>'));
-    if (acts.childNodes.length) c.appendChild(acts);
-    if (p.phone) c.appendChild(el('<div class="dim">' + esc(telText(p.phone)) + '</div>'));
+    if (tel || p.email) {
+      var acts = el('<div class="pacts"></div>');
+      if (tel) {
+        acts.appendChild(el(
+          '<a class="iact call" href="tel:' + esc(tel) + '" aria-label="Call ' + esc(p.name || 'this resident') + '">' +
+          '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h3.5l1.5 4-2 1.5a12 12 0 0 0 5.5 5.5L15 13l4 1.5V18a2 2 0 0 1-2.2 2A15.5 15.5 0 0 1 3 6.2 2 2 0 0 1 5 4z"/></svg></a>'
+        ));
+      }
+      if (p.email) {
+        acts.appendChild(el(
+          '<a class="iact" href="mailto:' + esc(p.email) + '" aria-label="Email ' + esc(p.name || 'this resident') + '">' +
+          '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3.5 6.5 8.5 6 8.5-6"/></svg></a>'
+        ));
+      }
+      head.appendChild(acts);
+    }
+    c.appendChild(head);
     return c;
   }
 
