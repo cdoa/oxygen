@@ -34,7 +34,7 @@
   //
   // Raise this, lite/version.json and cdoa/oxygen-code's VERSION file
   // together: they are three copies of one fact.
-  var O2_BUILD = '1.12';
+  var O2_BUILD = '1.13';
 
   // NOTE ON BANK DETAILS
   // They are deliberately NOT in this file. cdoa/oxygen is a PUBLIC
@@ -168,6 +168,19 @@
     if (label) b.setAttribute('aria-label', label);
   }
 
+  // Every screen fetches before it can draw, and they all draw into
+  // the same element. Tap Vehicles, then More before the registry
+  // arrives, and the late callback cleared the view and painted
+  // Vehicles over the top of More — which is why it "skipped" to the
+  // wrong tab, and why it behaved the second time, when the answer
+  // was already cached and no late callback was coming.
+  //
+  // Each render takes a ticket. A callback holding a stale one has
+  // been overtaken and must not touch the view.
+  var viewSeq = 0;
+  function newView() { return ++viewSeq; }
+  function current(seq) { return seq === viewSeq; }
+
   function show(name) {
     var t = TABS[name]; if (!t) return;
     setBack(null);
@@ -179,7 +192,7 @@
       if (on) { b.setAttribute('aria-current', 'page'); } else { b.removeAttribute('aria-current'); }
     });
     view.innerHTML = '';
-    t.render(view);
+    t.render(view, newView());
   }
 
   Array.prototype.forEach.call(document.querySelectorAll('.tab'), function (b) {
@@ -218,17 +231,18 @@
     return '\u20B9' + n.toLocaleString('en-IN', { maximumFractionDigits: 0 });
   }
 
-  function renderHome(node) {
+  function renderHome(node, seq) {
     loading(node, 'Loading\u2026');
     // Both go out together, so the extra route costs no extra wait.
     // If bank.getDetails is not deployed yet, fall back rather than
     // failing the whole screen.
     once('bank', 'bank.getDetails', {}).catch(function () { return null; })
-      .then(function (bankInfo) { paintHome(node, bankInfo); });
+      .then(function (bankInfo) { if (current(seq)) paintHome(node, bankInfo, seq); });
   }
 
-  function paintHome(node, BANK) {
+  function paintHome(node, BANK, seq) {
     cached('dir', fetchDirectory, null, function (d, isStale, at) {
+      if (!current(seq)) return;
       node.innerHTML = '';
       var bal = (d && d.balance) || {};
       var amount = rupees(bal.amount);
@@ -306,7 +320,7 @@
       var foot = el('<p class="foot"></p>');
       node.appendChild(foot);
       paintFoot(foot, isStale, at);
-    }, function (err) { failed(node, err); });
+    }, function (err) { if (current(seq)) failed(node, err); });
   }
 
   // The build date comes from the server and effectively never
@@ -535,9 +549,10 @@
   // An earlier version called units.getAll, owners.getAll and
   // tenants.getAll on top of it: three more heavy round trips for
   // data the app had already downloaded.
-  function renderFlats(node) {
+  function renderFlats(node, seq) {
     loading(node, 'Loading the register\u2026');
     cached('dir', fetchDirectory, null, function (d, isStale, at) {
+      if (!current(seq)) return;
       var units = (d && d.units) || [];
       var owners = byUnit(d && d.owners), tenants = byUnit(d && d.tenants);
       node.innerHTML = '';
@@ -585,10 +600,11 @@
         });
       }
       paint(box.input.value);
-    }, function (err) { failed(node, err); });
+    }, function (err) { if (current(seq)) failed(node, err); });
   }
 
   function openFlat(unitId) {
+    var seq = newView();
     title.textContent = unitId;
     sub.textContent = 'Flat';
     setBack(function () { show('flats'); }, 'Back to flats');
@@ -601,6 +617,7 @@
       api('payments.getMonthlyHistory', { unit_id: unitId }).catch(function () { return []; }),
       once('dir', fetchDirectory).catch(function () { return null; })
     ]).then(function (r) {
+      if (!current(seq)) return;
       var p = r[0] || {}, history = r[1] || [];
       var activeYear = Number((r[2] && (r[2].viewYear || r[2].activeYear))) || 0;
       node.innerHTML = '';
@@ -629,37 +646,38 @@
       }
 
       if (history.length) {
-        // Every year, not the last twelve months. The route already
-        // returns the whole history; Lite was slicing it to 12 and
-        // hiding everything before that, which on a flat going back to
-        // 2023 meant most of the record was simply absent.
-        //
-        // Grouped by year and collapsed, because a flat route to 2023
-        // is sixty-odd rows and nobody scrolls that to find one. The
-        // newest year opens by default; the rest are one tap, and each
-        // header carries its own total so the years can be compared
-        // without opening any of them.
-        var hc = el('<div class="card"><div class="klabel">PAYMENTS RECEIVED</div></div>');
-        var byYear = {}, suspect = 0;
+        // Split by what the money was for. A flat can be square on
+        // maintenance and months behind on waste, and a single merged
+        // total said neither — it just added them up.
+        var TYPES = ['Maintenance', 'LPG', 'Waste Management'];
+        var seen = {};
         history.forEach(function (m) {
-          var bits = String(m.month || '').split('-');
-          var y = bits[0] || '\u2014';
-          if (!byYear[y]) byYear[y] = { months: {}, total: 0, rows: 0 };
-          byYear[y].months[Number(bits[1])] = m;
-          byYear[y].total += Number(m.totalVerified) || 0;
-          byYear[y].rows++;
-          if (monthLooksWrong(m.month, activeYear)) suspect++;
+          (m.payments || []).forEach(function (pp) {
+            if (pp && pp.payment_type) seen[String(pp.payment_type)] = 1;
+          });
         });
-        var years = Object.keys(byYear).sort().reverse();
+        // Anything else recorded against this flat still gets a tab,
+        // rather than quietly vanishing from the total it used to be in.
+        Object.keys(seen).forEach(function (t) {
+          if (TYPES.indexOf(t) === -1) TYPES.push(t);
+        });
 
-        var openYear = (activeYear && byYear[String(activeYear)])
-          ? String(activeYear) : years[0];
+        function verifiedFor(m, type) {
+          var tot = 0;
+          (m.payments || []).forEach(function (pp) {
+            if (String(pp.payment_type) !== type) return;
+            if (String(pp.status) !== 'Verified') return;
+            tot += Number(pp.amount) || 0;
+          });
+          return tot;
+        }
 
-        // How many months a year can owe. A year that has finished
-        // owes twelve; the year in progress owes only the months that
-        // have happened, so January does not read as eleven missing
-        // payments. A year in the future owes nothing, which is how a
-        // mistyped 2029 row avoids being called eleven months late.
+        var hc = el('<div class="card"><div class="klabel">PAYMENTS RECEIVED</div></div>');
+        var tabs = el('<div class="chips tight"></div>');
+        var yearsBox = el('<div></div>');
+        hc.appendChild(tabs);
+        hc.appendChild(yearsBox);
+
         var nowD = new Date(), nowY = nowD.getFullYear(), nowM = nowD.getMonth() + 1;
         function monthsDue(y) {
           y = Number(y);
@@ -669,73 +687,103 @@
           return 0;
         }
 
-        years.forEach(function (y) {
-          var g = byYear[y];
-          var due = monthsDue(y);
-          var paid = 0, i;
-          for (i = 1; i <= due; i++) {
-            if (g.months[i] && Number(g.months[i].totalVerified) > 0) paid++;
-          }
-          var complete = due > 0 && paid === due;
-
-          // A tick as well as the colour, so the state survives a
-          // colour-blind reader and a sunlit screen.
-          var tag = complete
-            ? '<span class="tag ok">\u2713 All paid</span>'
-            : (due > 0
-                ? '<span class="tag due">' + paid + ' of ' + due + ' paid</span>'
-                : '<span class="tag">' + g.rows + (g.rows === 1 ? ' month' : ' months') + '</span>');
-
-          // A settled year needs no opening; an incomplete one is the
-          // reason you came, so it starts open.
-          var open = complete ? false : (y === openYear || (due > 0 && paid < due));
-
-          var body = el('<div class="yrbody"></div>');
-          var last = Math.max(due, 0);
-          for (i = 12; i >= 1; i--) {
-            var rec = g.months[i];
-            if (!rec && i > last) continue;          // not due, nothing recorded
-            var key = y + '-' + (i < 10 ? '0' + i : i);
-            var bad = monthLooksWrong(key, activeYear);
-            if (rec && Number(rec.totalVerified) > 0) {
-              body.appendChild(el(
-                '<div class="row' + (bad ? ' flagrow' : '') + '"><span>' +
-                (bad ? '\u26A0 ' : '') + esc(MONTHS[i - 1]) + '</span><span>' +
-                esc(rupees(rec.totalVerified)) + '</span></div>'
-              ));
-            } else {
-              body.appendChild(el(
-                '<div class="row missing"><span>' + esc(MONTHS[i - 1]) +
-                '</span><span>not received</span></div>'
-              ));
-            }
-          }
-          if (!open) body.hidden = true;
-
-          var head = el(
-            '<button type="button" class="yr" aria-expanded="' + (open ? 'true' : 'false') + '">' +
-              '<svg class="yrchev' + (open ? ' open' : '') + '" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg>' +
-              '<span class="yrname">' + esc(y) + '</span>' +
-              tag +
-              '<b>' + esc(rupees(g.total) || '\u20B90') + '</b>' +
-            '</button>'
-          );
-          head.addEventListener('click', function () {
-            var nowOpen = body.hidden;
-            body.hidden = !nowOpen;
-            head.setAttribute('aria-expanded', nowOpen ? 'true' : 'false');
-            head.querySelector('.yrchev').classList.toggle('open', nowOpen);
-          });
-          hc.appendChild(head);
-          hc.appendChild(body);
+        var suspect = 0;
+        history.forEach(function (m) {
+          if (monthLooksWrong(m.month, activeYear)) suspect++;
         });
 
-        if (suspect) {
-          hc.appendChild(el('<p class="warn">' + suspect +
-            (suspect === 1 ? ' date looks wrong' : ' dates look wrong') +
-            '. Lite shows what is stored \u2014 check the Payments sheet for ' +
-            esc(unitId) + '.</p>'));
+        function drawYears(type) {
+          yearsBox.innerHTML = '';
+          var byYear = {};
+          history.forEach(function (m) {
+            var bits = String(m.month || '').split('-');
+            var y = bits[0] || '\u2014';
+            var amt = verifiedFor(m, type);
+            if (!byYear[y]) byYear[y] = { months: {}, total: 0, rows: 0 };
+            byYear[y].months[Number(bits[1])] = amt;
+            byYear[y].total += amt;
+            if (amt > 0) byYear[y].rows++;
+          });
+          var years = Object.keys(byYear).sort().reverse();
+          var any = false;
+
+          years.forEach(function (y) {
+            var g = byYear[y];
+            var due = monthsDue(y);
+            var paid = 0, i;
+            for (i = 1; i <= due; i++) if (g.months[i] > 0) paid++;
+            if (!due && !g.rows) return;   // nothing owed, nothing paid
+            any = true;
+            var complete = due > 0 && paid === due;
+
+            var tag = complete
+              ? '<span class="tag ok">\u2713 All paid</span>'
+              : (due > 0
+                  ? '<span class="tag due">' + paid + ' of ' + due + ' paid</span>'
+                  : '<span class="tag">' + g.rows + (g.rows === 1 ? ' month' : ' months') + '</span>');
+
+            var body = el('<div class="yrbody"></div>');
+            var last = Math.max(due, 0);
+            for (i = 12; i >= 1; i--) {
+              var amt = g.months[i];
+              if (!(amt > 0) && i > last) continue;
+              var key = y + '-' + (i < 10 ? '0' + i : i);
+              var bad = monthLooksWrong(key, activeYear);
+              if (amt > 0) {
+                body.appendChild(el(
+                  '<div class="row' + (bad ? ' flagrow' : '') + '"><span>' +
+                  (bad ? '\u26A0 ' : '') + esc(MONTHS[i - 1]) + '</span><span>' +
+                  esc(rupees(amt)) + '</span></div>'
+                ));
+              } else {
+                body.appendChild(el(
+                  '<div class="row missing"><span>' + esc(MONTHS[i - 1]) +
+                  '</span><span>not received</span></div>'
+                ));
+              }
+            }
+            body.hidden = true;   // every year starts closed
+
+            var head = el(
+              '<button type="button" class="yr" aria-expanded="false">' +
+                '<svg class="yrchev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg>' +
+                '<span class="yrname">' + esc(y) + '</span>' + tag +
+                '<b>' + esc(rupees(g.total) || '\u20B90') + '</b>' +
+              '</button>'
+            );
+            head.addEventListener('click', function () {
+              var nowOpen = body.hidden;
+              body.hidden = !nowOpen;
+              head.setAttribute('aria-expanded', nowOpen ? 'true' : 'false');
+              head.querySelector('.yrchev').classList.toggle('open', nowOpen);
+            });
+            yearsBox.appendChild(head);
+            yearsBox.appendChild(body);
+          });
+
+          if (!any) {
+            yearsBox.appendChild(el('<div class="state"><p>Nothing recorded for ' +
+              esc(type) + ' on this flat.</p></div>'));
+          }
+          if (suspect) {
+            yearsBox.appendChild(el('<p class="warn">' + suspect +
+              (suspect === 1 ? ' date looks wrong' : ' dates look wrong') +
+              '. Lite shows what is stored \u2014 check the Payments sheet for ' +
+              esc(unitId) + '.</p>'));
+          }
         }
+
+        TYPES.forEach(function (t, i) {
+          var chip = el('<button type="button" class="chip' + (i === 0 ? ' on' : '') + '">' +
+                        esc(t === 'Waste Management' ? 'Waste' : t) + '</button>');
+          chip.addEventListener('click', function () {
+            Array.prototype.forEach.call(tabs.children, function (x) { x.classList.remove('on'); });
+            chip.classList.add('on');
+            drawYears(t);
+          });
+          tabs.appendChild(chip);
+        });
+        drawYears(TYPES[0]);
         node.appendChild(hc);
       }
     }).catch(function (err) { failed(node, err); });
@@ -755,6 +803,36 @@
     return link;
   }
 
+  // Freezing the page behind an overlay.
+  //
+  // `body { overflow: hidden }` looked like the obvious way and was
+  // wrong here: html and body are both height:100%, so hiding the
+  // overflow collapses the scrollable height and the position is lost
+  // the moment the overlay opens — scrolling back afterwards had
+  // nothing to scroll to, and every photo sent the page to the top.
+  //
+  // Pinning the body and offsetting it by the current scroll keeps the
+  // page looking exactly as it did, and the offset is the position to
+  // put back.
+  function lockScroll(y) {
+    var b = document.body.style;
+    b.position = 'fixed';
+    b.top = (-y) + 'px';
+    b.left = '0';
+    b.right = '0';
+    b.width = '100%';
+  }
+  function unlockScroll(y) {
+    var b = document.body.style;
+    b.position = ''; b.top = ''; b.left = ''; b.right = ''; b.width = '';
+    // Reading a layout property forces the reflow. Without it the
+    // scroll height is still the collapsed one from a moment ago, so
+    // scrollTo is clamped to zero and the page jumps to the top —
+    // which is exactly what it did.
+    void document.body.offsetHeight;
+    window.scrollTo(0, y);
+  }
+
   // ── Photo viewer ───────────────────────────────────────────
   // Closes three ways, because people reach for different ones: the
   // button, the backdrop, and Escape. The button exists so the way out
@@ -766,7 +844,7 @@
   // behind is frozen so it cannot scroll under the overlay.
   function openPhoto(url, who) {
     var prev = document.activeElement;
-    var scrollY = window.scrollY;
+    var scrollY = window.scrollY || document.documentElement.scrollTop || 0;
     var box = el(
       '<div class="lightbox" role="dialog" aria-modal="true" aria-label="Photo of ' + esc(who || 'resident') + '">' +
         '<button type="button" class="lb-close" aria-label="Close photo">' +
@@ -777,10 +855,13 @@
     );
     function shut() {
       document.removeEventListener('keydown', onKey);
-      document.body.style.overflow = '';
+      unlockScroll(scrollY);
       if (box.parentNode) box.parentNode.removeChild(box);
-      if (prev && prev.focus) prev.focus();
-      window.scrollTo(0, scrollY);
+      // preventScroll, or restoring focus to the avatar drags the page
+      // back to it and undoes the position we just put back.
+      if (prev && prev.focus) {
+        try { prev.focus({ preventScroll: true }); } catch (e) { prev.focus(); }
+      }
     }
     function onKey(e) {
       if (e.key === 'Escape' || e.keyCode === 27) { e.preventDefault(); shut(); }
@@ -793,7 +874,7 @@
       box.querySelector('.lb-img').replaceWith(el('<p class="lb-fail">That photo could not be loaded.</p>'));
     });
     document.addEventListener('keydown', onKey);
-    document.body.style.overflow = 'hidden';
+    lockScroll(scrollY);
     document.body.appendChild(box);
     box.querySelector('.lb-close').focus();
   }
@@ -899,7 +980,7 @@
   // before comparing. "kl01ab", "KL 01 AB" and "1234" all hit.
   function plateKey(s2) { return String(s2 || '').toUpperCase().replace(/[^A-Z0-9]/g, ''); }
 
-  function renderVehicles(node) {
+  function renderVehicles(node, seq) {
     loading(node, 'Loading the vehicle registry\u2026');
     var people = {};
     // The directory is usually already cached from Home; if not, a
@@ -909,6 +990,7 @@
     }).catch(function () {});
 
     cached('registry', 'forms.getVehicleRegistry', {}, function (r, isStale, at) {
+      if (!current(seq)) return;
       var reg = (r && r.vehicles) || [];
       node.innerHTML = '';
       var box = searchBox('Number plate, e.g. 1234', 'veh-q', paint);
@@ -974,7 +1056,7 @@
   // which is a different question.
   var lpgMonth = null;
 
-  function renderLpg(node) {
+  function renderLpg(node, seq) {
     loading(node, 'Loading readings\u2026');
     once('dir', fetchDirectory).catch(function () { return null; }).then(function (d) {
       var year = Number((d && (d.viewYear || d.activeYear))) || new Date().getFullYear();
@@ -983,11 +1065,11 @@
         var now = new Date();
         lpgMonth = (now.getFullYear() === year) ? now.getMonth() + 1 : 12;
       }
-      paintLpg(node, year, people);
+      if (current(seq)) paintLpg(node, year, people, seq);
     });
   }
 
-  function paintLpg(node, year, people) {
+  function paintLpg(node, year, people, seq) {
     node.innerHTML = '';
     sub.textContent = 'Readings \u00b7 ' + year;
 
@@ -998,7 +1080,7 @@
       c.addEventListener('click', function () {
         if (m === lpgMonth) return;
         lpgMonth = m;
-        paintLpg(node, year, people);
+        paintLpg(node, year, people, seq);
       });
       chips.appendChild(c);
     });
@@ -1018,6 +1100,7 @@
     var rows = [];
     var key = 'lpg-' + year + '-' + lpgMonth;
     cached(key, 'lpg.getMonth', { year: year, month: lpgMonth }, function (byUnitId, isStale, at) {
+      if (!current(seq)) return;
       rows = [];
       for (var u in byUnitId) {
         if (Object.prototype.hasOwnProperty.call(byUnitId, u)) rows.push(byUnitId[u]);
@@ -1042,6 +1125,7 @@
       if (isStale) summary.appendChild(el('<p class="dim">Saved copy, refreshing\u2026</p>'));
       paintRows(box.input.value);
     }, function (err) {
+      if (!current(seq)) return;
       list.innerHTML = '';
       failed(list, err);
     });
@@ -1093,7 +1177,7 @@
     }
   }
 
-  function renderMore(node) {
+  function renderMore(node, seq) {
     var s = loadSession() || {};
     node.appendChild(el(
       '<div class="card"><div class="klabel">ACCOUNT</div>' +
@@ -1121,6 +1205,7 @@
         .then(function (r) { return r.json(); }).catch(function () { return null; }),
       api('help.getVersionInfo', {}).catch(function () { return null; })
     ]).then(function (r) {
+      if (!current(seq)) return;
       var served = r[0] && r[0].version;
       var live = r[1] && r[1].version;
       vbuilt.textContent = (r[1] && r[1].built_at) ? 'Built ' + r[1].built_at : '';

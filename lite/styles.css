@@ -327,3 +327,7 @@ button { font: inherit; }
 .tag.due { color: var(--warn); font-weight: 600; }
 .row.missing span:last-child { color: var(--warn); }
 .row.missing span:first-child { color: #8FA7BA; }
+
+/* Payment-type tabs inside the card. */
+.chips.tight { margin: 10px 0 4px; }
+.chips.tight .chip { min-height: 30px; padding: 0 12px; font-size: 12px; }
